@@ -116,7 +116,7 @@ def main() -> None:
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     leaks = [str(f) for f in out.rglob("*.json*") if re.search(r"\.internal|10\.\d+\.\d+\.\d+", f.read_text())]
     qt_text = pd.read_parquet(res / "main" / "quality" / "quality_table.parquet").astype(str).to_string()
-    if re.search(r"\.internal|10\.\d+\.\d+\.\d+|/mnt/cluster_storage", qt_text):
+    if re.search(r"\.internal|10\.\d+\.\d+\.\d+|/mnt/[a-z]+_storage", qt_text):
         leaks.append("quality_table.parquet")
     assert not leaks, f"host names or IPs left in {leaks[:3]}"
     print(f"bundle: {out} ({total / 1e6:.0f} MB, {sum(1 for _ in out.rglob('*') if _.is_file())} files)")

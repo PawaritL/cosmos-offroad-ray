@@ -5,17 +5,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from offroad_ray.ray_env import init_ray, WORKER_ONLY
 import ray
 
-ROOT = "/mnt/cluster_storage/cosmos-offroad"
+ROOT = "/mnt/shared_storage/cosmos-offroad"
 PY = f"{ROOT}/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13/venv/bin/python"
 OUT = f"{ROOT}/logs/stage_checkpoints.json"
 
 
 @ray.remote(num_cpus=4, resources=WORKER_ONLY)
-def stage(src):
+def stage(src, hf_token):
     script = "/mnt/local_storage/stage_checkpoints.py"
     open(script, "w").write(src)
     env = {"PATH": f"{os.path.dirname(PY)}:/usr/bin:/bin", "HOME": os.environ.get("HOME", "/home/ray"),
-           "HF_HOME": f"{ROOT}/hf_home", "PYTHONNOUSERSITE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
+           "HF_HOME": f"{ROOT}/hf_home", "HF_TOKEN": hf_token, "PYTHONNOUSERSITE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
     t0 = time.time()
     p = subprocess.run([PY, "-I", script, OUT], env=env, capture_output=True, text=True)
     return {"rc": p.returncode, "host": socket.gethostname(), "seconds": round(time.time() - t0, 1),
@@ -25,7 +25,7 @@ def stage(src):
 if __name__ == "__main__":
     init_ray()
     src = (Path(__file__).resolve().parents[1] / "src/offroad_ray/stage_checkpoints.py").read_text()
-    r = ray.get(stage.remote(src))
+    r = ray.get(stage.remote(src, os.environ["HF_TOKEN"]))
     print(json.dumps({k: v for k, v in r.items() if k != "stderr"}))
     if Path(OUT).exists():
         for i in json.load(open(OUT))["items"]:

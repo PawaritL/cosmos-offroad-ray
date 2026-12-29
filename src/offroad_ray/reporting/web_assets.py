@@ -28,7 +28,7 @@ import numpy as np
 PROJECT = Path(__file__).resolve().parents[3]
 SHOWCASE = PROJECT / "results" / "showcase"
 WEB = SHOWCASE / "web"
-RUNS = Path("/mnt/cluster_storage/cosmos-offroad/runs")
+RUNS = Path("/mnt/shared_storage/cosmos-offroad/runs")
 GUARDED_NS = ["pilot", "main", "conditions_v3a", "conditions_v3b"]
 FORBIDDEN = ("smoke", "serve_demo")
 

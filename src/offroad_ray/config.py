@@ -12,7 +12,7 @@ from typing import Literal
 import pydantic
 import yaml
 
-DEFAULT_ROOT = "/mnt/cluster_storage/cosmos-offroad"
+DEFAULT_ROOT = "/mnt/shared_storage/cosmos-offroad"
 
 
 class _Strict(pydantic.BaseModel):

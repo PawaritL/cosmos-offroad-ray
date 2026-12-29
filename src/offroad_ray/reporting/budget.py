@@ -18,7 +18,7 @@ def attempts_used(root) -> int:
     return sum(1 for _ in ledger_dir(root).glob("*.json"))
 
 
-def budget_status(root: str = "/mnt/cluster_storage/cosmos-offroad") -> dict:
+def budget_status(root: str = "/mnt/shared_storage/cosmos-offroad") -> dict:
     """Usage against the brief's ceilings, derived from on-disk records only."""
     pools = []
     for p in sorted(Path(root, "runs").glob("*/*/pool_summary.json")):

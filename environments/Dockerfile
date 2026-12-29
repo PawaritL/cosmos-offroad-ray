@@ -4,7 +4,7 @@
 # they are built once onto the mounted root, exactly as on the A100 cluster, so they survive container restarts:
 #   bash environments/build_cosmos_env.sh     -> $OFFROAD_ROOT/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13 (edge + depth)
 #   bash environments/build_cosmos3_env.sh    -> $OFFROAD_ROOT/envs/cosmos3-<diffusers sha12>-cu130-py3.13
-# No model downloads, credentials, ENTRYPOINT or CMD (log in to Hugging Face at run time).
+# No model downloads, credentials, ENTRYPOINT or CMD (set HF_TOKEN when downloading the weights).
 #
 #   docker build -t offroad-cosmos:b200 environments/     (no COPY, so it also passes the Anyscale image builder)
 FROM anyscale/ray:2.60.0-py313-cu130
@@ -19,8 +19,8 @@ RUN sudo apt-get update && \
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    OFFROAD_ROOT=/mnt/cluster_storage/cosmos-offroad \
-    HF_HOME=/mnt/cluster_storage/cosmos-offroad/hf_home \
+    OFFROAD_ROOT=/mnt/shared_storage/cosmos-offroad \
+    HF_HOME=/mnt/shared_storage/cosmos-offroad/hf_home \
     PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 # Orchestration deps. No COPY allowed (Anyscale image builder), so pins are inlined here.

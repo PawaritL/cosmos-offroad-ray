@@ -29,7 +29,7 @@ def _gpu_probe() -> dict:
         "nvcc": sh("nvcc --version 2>/dev/null | tail -2 | head -1 || /usr/local/cuda/bin/nvcc --version | tail -2 | head -1"),
         "cpus_os": sh("nproc --all"), "mem_gb": sh("free -g | awk '/Mem/{print $2}'"),
         "local_storage": sh("df -h /mnt/local_storage | tail -1"),
-        "cluster_storage": sh("df -h /mnt/cluster_storage | tail -1"),
+        "shared_storage": sh("df -h /mnt/shared_storage | tail -1"),
         "ffmpeg": sh("ffmpeg -version | head -1"), "libx264": "libx264" in sh("ffmpeg -hide_banner -encoders"),
     }
 
@@ -119,10 +119,10 @@ print(json.dumps(out))
 '''
 
     @ray.remote(num_cpus=1, resources={"anyscale/accelerator_shape:1xA100-80G": 0.001})
-    def run():
+    def run(hf_token):
         import os
         env = {"PATH": f"{os.path.dirname(cosmos_python)}:/usr/bin:/bin", "HOME": os.environ.get("HOME", "/home/ray"),
-               "HF_HOME": hf_home, "PYTHONNOUSERSITE": "1"}
+               "HF_HOME": hf_home, "HF_TOKEN": hf_token, "PYTHONNOUSERSITE": "1"}
         p = subprocess.run([cosmos_python, "-I", "-c", code, json.dumps(GATED_REPOS)], env=env,
                            capture_output=True, text=True, timeout=600)
         try:
@@ -132,7 +132,7 @@ print(json.dumps(out))
         res["host"] = socket.gethostname()
         return res
 
-    res = ray.get(run.remote())
+    res = ray.get(run.remote(os.environ.get("HF_TOKEN", "")))
     res["all_ok"] = bool(res.get("repos")) and all(v["ok"] for v in res["repos"].values())
     Path(out_json).parent.mkdir(parents=True, exist_ok=True)
     Path(out_json).write_text(json.dumps(res, indent=1))

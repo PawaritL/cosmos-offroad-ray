@@ -1,6 +1,6 @@
 """Build animated showcase GIFs from a guardrails-ON namespace.
 
-    .venv/bin/python jobs/build_showcase.py /mnt/cluster_storage/cosmos-offroad/runs/pilot/main [--seed 101]
+    .venv/bin/python jobs/build_showcase.py /mnt/shared_storage/cosmos-offroad/runs/pilot/main [--seed 101]
 
 Writes small GIFs (and the MP4s they were made from) to results/showcase/<ns name>/.
 Every generated panel is labelled SYNTHETIC; sources are labelled as real TartanDrive 2.0 footage.

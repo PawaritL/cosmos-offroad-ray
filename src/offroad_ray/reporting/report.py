@@ -22,7 +22,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[3]
 RESULTS = PROJECT / "results"
-RUNS = Path("/mnt/cluster_storage/cosmos-offroad/runs")
+RUNS = Path("/mnt/shared_storage/cosmos-offroad/runs")
 EXCLUDED = ("smoke", "serve_demo")
 NODES = 8  # GPU worker nodes held by the cluster during GPU phases
 

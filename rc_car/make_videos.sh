@@ -1,8 +1,8 @@
 #!/bin/bash
 # Final matched set for the blog: start 330, 93 frames, 15 fps. five1 (first 93 frames) + four1.
 set -e
-R=${RUNS:-/mnt/cluster_storage/cosmos-offroad/rc/runs}
-FF=${FFMPEG:-$(command -v ffmpeg || ls /mnt/cluster_storage/cosmos-offroad/envs/*/venv/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux* | head -1)}
+R=${RUNS:-/mnt/shared_storage/cosmos-offroad/rc/runs}
+FF=${FFMPEG:-$(command -v ffmpeg || ls /mnt/shared_storage/cosmos-offroad/envs/*/venv/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux* | head -1)}
 O=${1:?usage: make_videos.sh OUTPUT_FOLDER}; mkdir -p "$O/gif" "$O/places"
 X264="-an -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart"
 PAL="split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"

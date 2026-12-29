@@ -16,14 +16,14 @@ use your own recording from a low, forward-facing camera.
 ## Run
 
 Requirements: the Cosmos environment and source checkout from [`environments/build_cosmos_env.sh`](../environments/build_cosmos_env.sh) on
-`/mnt/cluster_storage/cosmos-offroad`, a Hugging Face account with access to the NVIDIA models, and one node with 4 H100s.
+`/mnt/shared_storage/cosmos-offroad`, a Hugging Face account with access to the NVIDIA models, and one node with 4 H100s.
 
 ```bash
 cd rc_car
-ROOT=/mnt/cluster_storage/cosmos-offroad
+ROOT=/mnt/shared_storage/cosmos-offroad
 PY=$ROOT/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13/venv/bin/python
 
-# 1. Weights (needs Hugging Face access) and input video
+# 1. Weights (needs Hugging Face access: export HF_TOKEN first) and input video
 HF_HOME=$ROOT/hf_home $PY stage_weights.py
 mkdir -p $ROOT/rc && $PY prepare_input.py /path/to/recording.mp4 $ROOT/rc/input.mp4
 
