@@ -15,7 +15,6 @@ import ray
 from ray import serve
 from ray.data.checkpoint import CheckpointConfig
 from ray.exceptions import RayActorError
-from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
 
 from offroad_ray.dataset.clips import spread_across_runs
 from offroad_ray.inference.engine import ChildFailure, CosmosEngine
@@ -96,7 +95,7 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
 
     variants = len(cfg.generation.conditions) * len(cfg.generation.seeds) * len(cfg.generation.control_weights)
     clips_in_flight = max_gpus // variants + 2  # keeps every GPU busy while one clip finishes
-    this_node = NodeAffinitySchedulingStrategy(ray.get_runtime_context().get_node_id(), soft=False)
+    this_node = {"ray.io/node-id": ray.get_runtime_context().get_node_id()}
 
     try:
         serve.run(
@@ -112,7 +111,7 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
             .map(GenerateOnServe, fn_constructor_args=(cfg, out_dir),
                  compute=ray.data.ActorPoolStrategy(size=1, max_tasks_in_flight_per_actor=clips_in_flight),
                  max_concurrency=clips_in_flight,
-                 num_cpus=0, scheduling_strategy=this_node)  # not on a GPU node that may be preempted
+                 num_cpus=0, label_selector=this_node)  # not on a GPU node that may be preempted
             .map(score, num_cpus=2)
             .write_parquet(str(out / "results")))
     finally:
