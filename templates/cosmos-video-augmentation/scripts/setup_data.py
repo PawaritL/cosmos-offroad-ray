@@ -57,12 +57,12 @@ def get_bundle(root: Path, src: str | None) -> None:
 
 def get_weights(root: Path) -> None:
     """Stage the pinned checkpoints into $COSMOS_SHARED/hf_home with the Cosmos interpreter."""
-    from offroad_ray.inference.scheduler import actor_settings
+    from offroad_ray.inference.requests import engine_settings
     if not os.environ.get("HF_TOKEN"):
         sys.exit("Set HF_TOKEN and accept the NVIDIA Open Model License for nvidia/Cosmos-Transfer2.5-2B, "
                  "nvidia/Cosmos-Predict2.5-2B, nvidia/Cosmos-Guardrail1 and nvidia/Cosmos-Reason1-7B on Hugging Face.")
     cfg = load_config(HERE / "configs" / "quickstart.yaml")
-    s = actor_settings(cfg, str(root / "runs" / "_setup"), hf_offline=False)
+    s = engine_settings(cfg, str(root / "runs" / "_setup"), hf_offline=False)
     env = {**os.environ, "HF_HOME": str(cfg.paths.hf_home), "HF_HUB_ENABLE_HF_TRANSFER": "1"}
     out = root / "weights_manifest.json"
     print(f"weights: staging into {cfg.paths.hf_home} (about 40 GB, 10 to 20 minutes)")

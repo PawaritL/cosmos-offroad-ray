@@ -54,16 +54,15 @@ def main() -> int:
     import ray
     import yaml
     from offroad_ray.config import load_config
-    from offroad_ray.inference.scheduler import actor_settings, attempts_used, ledger_dir
+    from offroad_ray.inference.requests import engine_settings
+    from offroad_ray.reporting.budget import ledger_dir
     from offroad_ray.ray_env import WORKER_ONLY, init_ray
     from offroad_ray.storage import atomic_write_json
     from offroad_ray.cli import _catalog
 
     cfg = load_config(PROJECT / "configs/pilot.yaml")
-    if attempts_used(cfg.paths.root) + 1 > cfg.budget.max_generation_attempts:
-        raise SystemExit("attempt budget exhausted")
     init_ray()
-    s = actor_settings(cfg, "/tmp", hf_offline=False)
+    s = engine_settings(cfg, "/tmp", hf_offline=False)
     clip = next(c for c in _catalog(cfg) if c["run_id"].startswith("meadows"))
     prompt = next(c["prompt"] for c in yaml.safe_load((PROJECT / "configs/conditions_v2.yaml").read_text())["conditions"]
                   if c["name"] == a.condition)

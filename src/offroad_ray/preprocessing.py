@@ -267,12 +267,9 @@ def _prepare_clip(row: dict) -> dict:
         return base
 
 
-def run_prepare(cfg, *, concurrency: int = 16) -> dict:
-    """Execute the Ray Data preparation pipeline and write the catalog."""
-    import ray
+def run_rows(cfg) -> list[dict]:
+    """Input rows of the preparation pipeline: one per source run."""
     from offroad_ray.dataset.manifest import ATTRIBUTION, LICENSE
-    from offroad_ray.ray_env import WORKER_ONLY
-
     ph = compute_prep_hash(cfg)
     prepared_root = str(cfg.paths.prepared_dir)
     params = json.dumps({
@@ -286,7 +283,17 @@ def run_prepare(cfg, *, concurrency: int = 16) -> dict:
         "preset_edge_threshold": cfg.control.preset_edge_threshold,
         "prep_hash": ph, "prepared_root": prepared_root, "license": LICENSE, "attribution": ATTRIBUTION,
     })
-    runs = [{"run_id": r, "run_dir": str(cfg.paths.raw_dir / r), "params": params} for r in cfg.dataset.runs]
+    return [{"run_id": r, "run_dir": str(cfg.paths.raw_dir / r), "params": params} for r in cfg.dataset.runs]
+
+
+def run_prepare(cfg, *, concurrency: int = 16) -> dict:
+    """Execute the Ray Data preparation pipeline and write the catalog."""
+    import ray
+    from offroad_ray.ray_env import WORKER_ONLY
+
+    ph = compute_prep_hash(cfg)
+    prepared_root = str(cfg.paths.prepared_dir)
+    runs = run_rows(cfg)
     t0 = time.time()
     ctx = ray.data.DataContext.get_current()
     ctx.enable_progress_bars = False

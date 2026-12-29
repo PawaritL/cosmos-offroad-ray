@@ -4,10 +4,7 @@
     python -m offroad_ray.cli env-check  configs/pilot.yaml
     python -m offroad_ray.cli fetch      configs/pilot.yaml
     python -m offroad_ray.cli prepare    configs/pilot.yaml
-    python -m offroad_ray.cli generate   configs/pilot.yaml [--actors N] [--namespace NAME] [--no-resume]
-    python -m offroad_ray.cli review     configs/pilot.yaml [--namespace NAME]
-    python -m offroad_ray.cli benchmark  configs/benchmark.yaml --actors 1 2 4 8
-    python -m offroad_ray.cli budget
+    python -m offroad_ray.cli pipeline   configs/pilot.yaml [--max-gpus N] [--namespace NAME]   (prepare + generate + score, streaming)
 """
 from __future__ import annotations
 
@@ -58,12 +55,12 @@ def cmd_preflight(args) -> int:
 
 def cmd_env_check(args) -> int:
     from offroad_ray.config import load_config
-    from offroad_ray.inference.scheduler import actor_settings
+    from offroad_ray.inference.requests import engine_settings
     from offroad_ray.preflight import env_check
     from offroad_ray.ray_env import init_ray
     cfg = load_config(args.config)
     init_ray()
-    s = actor_settings(cfg, "/tmp", hf_offline=False)
+    s = engine_settings(cfg, "/tmp", hf_offline=False)
     clip = _catalog(cfg)[0]
     res = env_check(s["cosmos_python"], s["cosmos_src"], clip["clip_path"], clip["control_path"],
                     str(RESULTS / "preflight" / "env_check.json"))
@@ -77,12 +74,12 @@ def cmd_env_check(args) -> int:
 
 def cmd_hf_check(args) -> int:
     from offroad_ray.config import load_config
-    from offroad_ray.inference.scheduler import actor_settings
+    from offroad_ray.inference.requests import engine_settings
     from offroad_ray.preflight import hf_access_check
     from offroad_ray.ray_env import init_ray
     cfg = load_config(args.config)
     init_ray()
-    s = actor_settings(cfg, "/tmp", hf_offline=False)
+    s = engine_settings(cfg, "/tmp", hf_offline=False)
     res = hf_access_check(s["cosmos_python"], s["hf_home"], str(RESULTS / "preflight" / "hf_access.json"))
     _log(f"token present: {res.get('token_present')} (checked on {res.get('host')})")
     for repo, v in (res.get("repos") or {}).items():
@@ -124,75 +121,14 @@ def cmd_prepare(args) -> int:
     return 0 if s["ok"] > 0 else 1
 
 
-def cmd_generate(args) -> int:
-    from offroad_ray.config import load_config
-    from offroad_ray.inference.scheduler import build_requests, run_pool
-    from offroad_ray.ray_env import init_ray
-    cfg = load_config(args.config)
-    init_ray()
-    ns = _ns_dir(cfg, args.namespace)
-    reqs = build_requests(cfg, _catalog(cfg), ns)
-    if args.limit:
-        reqs = reqs[: args.limit]
-    _log(f"{len(reqs)} requests -> {ns}")
-    s = run_pool(cfg, reqs, ns, num_actors=args.actors or cfg.scheduler.num_actors,
-                 resume=not args.no_resume, hf_offline=not args.allow_download, log=_log)
-    _log(f"status: {s.get('status_counts')} wall={s.get('wall_s')}s infra_failures={s.get('infra_failures')}")
-    bad = {k: v for k, v in (s.get("status_counts") or {}).items()
-           if k not in ("generated_unreviewed", "guardrail_blocked")}
-    return 1 if bad else 0
-
-
-def cmd_review(args) -> int:
-    from offroad_ray.config import load_config
-    from offroad_ray.quality.review import run_quality
-    from offroad_ray.ray_env import init_ray
-    cfg = load_config(args.config)
-    init_ray()
-    s = run_quality(cfg, _ns_dir(cfg, args.namespace))
-    _log(json.dumps(s, indent=1, default=str))
-    return 0
-
-
-def cmd_benchmark(args) -> int:
-    from offroad_ray.reporting.benchmark import run_benchmark
+def cmd_pipeline(args) -> int:
+    """One streaming Ray Data job that generates on Ray Serve. Rerun to resume."""
     from offroad_ray.config import load_config
     from offroad_ray.ray_env import init_ray
     cfg = load_config(args.config)
     init_ray()
-    s = run_benchmark(cfg, _catalog(cfg), args.actors, log=_log)
-    _log(json.dumps(s, indent=1, default=str))
-    return 0
-
-
-def cmd_judge(args) -> int:
-    """Blind VLM judge (Cosmos-Reason1-7B) over guardrails-ON namespaces plus real source clips."""
-    import pandas as pd
-    from offroad_ray.config import load_config
-    from offroad_ray.inference.scheduler import actor_settings
-    from offroad_ray.quality.vlm_judge import items_from_namespaces, items_from_sources, run_judge
-    from offroad_ray.ray_env import init_ray
-    cfg = load_config(args.config)
-    init_ray()
-    nss = {}
-    for spec in args.ns:
-        label, _, path = spec.partition("=")
-        nss[label] = path
-    items = items_from_namespaces(nss)
-    if args.sources:
-        items += items_from_sources(_catalog(cfg))
-    if args.limit:
-        items = items[: args.limit]
-    s = actor_settings(cfg, "/tmp", hf_offline=True)
-    _log(f"judging {len(items)} clips on {args.gpus} GPUs -> {args.out}")
-    df = run_judge(items, args.out, cosmos_python=s["cosmos_python"], hf_home=s["hf_home"], num_gpus=args.gpus, log=_log)
-    _log(f"judged {int(df['judged'].sum())}/{len(df)}, parsed ok {int((df.get('ok') == True).sum())}")
-    return 0
-
-
-def cmd_budget(args) -> int:
-    from offroad_ray.reporting.benchmark import budget_status
-    print(json.dumps(budget_status(), indent=1, default=str))
+    from offroad_ray.pipeline import run_pipeline
+    run_pipeline(cfg, _ns_dir(cfg, args.namespace or "pipeline"), args.max_gpus or cfg.serve.max_gpus)
     return 0
 
 
@@ -200,35 +136,16 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="offroad-ray")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("preflight").set_defaults(fn=cmd_preflight)
-    for name, fn in [("env-check", cmd_env_check), ("hf-check", cmd_hf_check), ("fetch", cmd_fetch), ("prepare", cmd_prepare),
-                     ("review", cmd_review)]:
+    for name, fn in [("env-check", cmd_env_check), ("hf-check", cmd_hf_check), ("fetch", cmd_fetch), ("prepare", cmd_prepare)]:
         sp = sub.add_parser(name)
         sp.add_argument("config")
-        sp.add_argument("--namespace", default=None)
         sp.add_argument("--concurrency", type=int, default=16)
         sp.set_defaults(fn=fn)
-    g = sub.add_parser("generate")
-    g.add_argument("config")
-    g.add_argument("--actors", type=int, default=None)
-    g.add_argument("--namespace", default=None)
-    g.add_argument("--limit", type=int, default=None)
-    g.add_argument("--no-resume", action="store_true")
-    g.add_argument("--allow-download", action="store_true",
-                   help="let actors fetch checkpoints (use for the single-actor staging run only)")
-    g.set_defaults(fn=cmd_generate)
-    b = sub.add_parser("benchmark")
-    b.add_argument("config")
-    b.add_argument("--actors", type=int, nargs="+", default=[1, 2, 4, 8])
-    b.set_defaults(fn=cmd_benchmark)
-    j = sub.add_parser("judge")
-    j.add_argument("config", help="config whose catalog supplies the real source clips")
-    j.add_argument("--ns", nargs="+", required=True, help="label=/path/to/namespace (guardrails ON only)")
-    j.add_argument("--sources", action="store_true", help="also judge the real source clips (calibration)")
-    j.add_argument("--out", required=True)
-    j.add_argument("--gpus", type=int, default=8)
-    j.add_argument("--limit", type=int, default=None)
-    j.set_defaults(fn=cmd_judge)
-    sub.add_parser("budget").set_defaults(fn=cmd_budget)
+    pl = sub.add_parser("pipeline")
+    pl.add_argument("config")
+    pl.add_argument("--max-gpus", type=int, default=None)
+    pl.add_argument("--namespace", default=None, help="use a new one after changing the config")
+    pl.set_defaults(fn=cmd_pipeline)
     args = p.parse_args(argv)
     return args.fn(args)
 

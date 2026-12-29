@@ -3,7 +3,7 @@
 Two tiers, composed with ``.bind()``:
 
 * ``Painter`` (1 GPU per replica, ``max_ongoing_requests=1``) owns one persistent Cosmos
-  Transfer 2.5 subprocess through ``CosmosActor``, the same class the batch pipeline uses,
+  Transfer 2.5 subprocess through ``CosmosEngine``, the same class the batch pipeline uses,
   so the model loads once per replica. ``ReplayPainter`` has the same interface and runs on
   CPU: it returns stored outputs for the preset conditions, so the whole application can
   be tried without GPUs.
@@ -66,9 +66,9 @@ def load_presets(config_dir: str | Path) -> list[dict]:
                   health_check_period_s=30, health_check_timeout_s=120, graceful_shutdown_timeout_s=120)
 class Painter:
     def __init__(self, settings: dict):
-        from offroad_ray.inference.actor import CosmosActor
+        from offroad_ray.inference.engine import CosmosEngine
         idx = abs(hash(serve.get_replica_context().replica_id.unique_id)) % 10_000
-        self.engine = CosmosActor(idx, settings)
+        self.engine = CosmosEngine(idx, settings)
         self.info = self.engine.info()
         self.served = 0
 
@@ -326,11 +326,11 @@ def build_app(*, use_gpus: bool, replicas: int = 8, guardrails: bool = True, roo
             "tag": f"g{int(guardrails)}", "expected_s": 80.0 if use_gpus else 3.0}
     if use_gpus:
         from offroad_ray.config import load_config
-        from offroad_ray.inference.scheduler import actor_settings
+        from offroad_ray.inference.requests import engine_settings
         cfg = load_config(template_dir / config_path)
         ns = root / "serve" / time.strftime("s%Y%m%d_%H%M%S")
         (ns / "logs").mkdir(parents=True, exist_ok=True)
-        settings = actor_settings(cfg, str(ns), hf_offline=True)
+        settings = engine_settings(cfg, str(ns), hf_offline=True)
         settings.update(guardrails=guardrails, request_timeout_s=1800,
                         engine_options={"encode_cache": True, "encode_cache_verify": False})
         painter = Painter.options(num_replicas=replicas).bind(settings)

@@ -1,5 +1,5 @@
 # SMOKE TEST ONLY. Guardrails OFF. Outputs are labelled smoke and are never evaluated or reported.
-# Same first clip, first condition (fog), seeds 101 and 202 (use with --actors 1 --limit 2).
+# First pilot clip only, all conditions, seeds 101 and 202.
 name: smoke
 dataset:
   runs:
@@ -13,7 +13,5 @@ generation:
   seeds: [101, 202]
   control_weights: [1.0]
   guardrails: false
-scheduler:
-  num_actors: 1
-budget:
-  max_generation_attempts: 500
+serve:
+  max_gpus: 1

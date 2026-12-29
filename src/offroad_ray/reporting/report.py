@@ -531,7 +531,7 @@ def build_report(cfg=None, ns_dir: str | Path | None = None, *, out_dir: str | P
 
     if budget is None:
         try:
-            from offroad_ray.reporting.benchmark import budget_status
+            from offroad_ray.reporting.budget import budget_status
             budget = budget_status(str(runs.parent))
         except Exception:  # noqa: BLE001
             budget = None

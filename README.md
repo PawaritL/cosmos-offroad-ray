@@ -16,6 +16,8 @@ Video generation for physical AI with Ray and NVIDIA Cosmos Transfer 2.5
 |:---:|:---:|:---:|:---:|
 | clips succeeded on the first attempt | full run on 8 A100s | generation speedup, 8 GPUs vs 1 | 8 drives in the live Ray Serve app |
 
+<sub>Batch results measured with an earlier version that used Ray Core actors; the pipeline in this branch has not been benchmarked yet.</sub>
+
 ## Keep the drive, change the world
 
 | | Trail study | RC car study |
@@ -57,15 +59,15 @@ light, weather, season and surface.
 
 ### Ray: the engine behind every frame
 
-<p align="center"><img src="docs/media/architecture.svg" width="100%" alt="Architecture: Ray Data clip preparation, clip catalog, ray.wait scheduler, eight persistent CosmosActor GPU workers, validated outputs and Ray Data scoring; Ray Serve PaintAPI and multiplexed Painter replicas reuse the same actor class"></p>
+<p align="center"><img src="docs/media/architecture.svg" width="100%" alt="Architecture: one Ray Data pipeline prepares clips, calls 1 to 8 autoscaling Ray Serve GPU replicas for generation, and scores the validated outputs; the interactive PaintAPI and multiplexed Painter replicas reuse the same CosmosEngine class"></p>
 
 | Stage | Ray component | Responsibility |
 |---|---|---|
 | Clip prep | **Ray Data** | Decode, resample 10 Hz to 16 fps, encode, verify, precompute lossless edge controls on worker CPUs |
-| Generation | **Ray Core actors** | One persistent actor per GPU owns a long-lived Cosmos child process (own torch/CUDA stack); the 2B model loads once |
-| Scheduling | **`ray.wait`** | One request in flight per actor, infra retries on a replacement actor, per-request records for resume |
-| Scoring | **Ray Data** | Edge F1 vs source, CIELAB chroma, frozen-frame checks, blind Cosmos-Reason1 judge |
-| Interactive application | **Ray Serve** | Same actors behind FastAPI; `@serve.multiplexed` routes a scene to the replica that already cached its latents |
+| Generation | **Ray Serve** | One replica per GPU owns a long-lived Cosmos child process (own torch/CUDA stack); the 2B model loads once. Scales between 1 and 8 replicas as GPUs come and go |
+| Streaming and resume | **Ray Data** | Streams clips through every stage, sends each clip's variants to Serve, and checkpoints finished clips |
+| Scoring | **Ray Data** | Edge F1 of every output vs its source |
+| Interactive application | **Ray Serve** | Same Cosmos engine behind FastAPI; `@serve.multiplexed` routes a scene to the replica that already cached its latents |
 
 <p align="center">
   <img src="docs/media/serve_app.gif" width="720" alt="Screen recording of the Ray Serve application generating 8 drives on 8 GPUs">
@@ -74,7 +76,10 @@ light, weather, season and surface.
 
 ### 288 new clips in under an hour
 
-| Actors (1x A100 each) | Wall time | Generation speedup | Median per request |
+These results were measured with an earlier version of the pipeline that ran a fixed pool of Ray Core actors. The Ray Data + Ray Serve
+pipeline in this branch has not been benchmarked yet.
+
+| GPU workers (1x A100 each) | Wall time | Generation speedup | Median per request |
 |---:|---:|---:|---:|
 | 1 | 2067.75 s | 1.00x | 79.79 s |
 | 2 | 1107.90 s | 1.96x | 80.19 s |
@@ -158,23 +163,23 @@ hf auth login
 
 # 2. Cluster validation and checkpoint staging
 .venv/bin/python -m offroad_ray.cli preflight
-.venv/bin/python -m offroad_ray.cli env-check configs/pilot.yaml
 .venv/bin/python jobs/stage_checkpoints.py
 
-# 3. Data acquisition and clip preparation (Ray Data, CPU)
-.venv/bin/python -m offroad_ray.cli fetch   configs/pilot.yaml
-.venv/bin/python -m offroad_ray.cli prepare configs/pilot.yaml
+# 3. Data acquisition, and a check of the Cosmos environment on one prepared clip
+.venv/bin/python -m offroad_ray.cli fetch     configs/pilot.yaml
+.venv/bin/python -m offroad_ray.cli prepare   configs/pilot.yaml
+.venv/bin/python -m offroad_ray.cli env-check configs/pilot.yaml
 
-# 4. Generation on all GPUs (resumable) and quality review
-.venv/bin/python -m offroad_ray.cli generate configs/pilot.yaml --actors 8
-.venv/bin/python -m offroad_ray.cli review   configs/pilot.yaml
+# 4. The pipeline: prepare (reuses cached clips), generate and score, on 1 to 8 GPUs. Rerun the same command to resume;
+#    use a new --namespace after changing the config
+.venv/bin/python -m offroad_ray.cli pipeline configs/pilot.yaml --max-gpus 8
 
-# 5. Full run, scaling benchmark and report
-.venv/bin/python -m offroad_ray.cli generate  configs/main.yaml
-.venv/bin/python -m offroad_ray.cli benchmark configs/benchmark.yaml --actors 1 2 4 8
-.venv/bin/python -m offroad_ray.cli report
+# 5. Full run
+.venv/bin/python -m offroad_ray.cli fetch    configs/main.yaml
+.venv/bin/python -m offroad_ray.cli pipeline configs/main.yaml --max-gpus 8
 
-# 6. Interactive application on Ray Serve
+# 6. Interactive application on Ray Serve (prepare writes the clip catalog it reads)
+.venv/bin/python -m offroad_ray.cli prepare configs/main.yaml
 .venv/bin/python jobs/serve_demo.py up --replicas 8 --guardrails
 .venv/bin/python jobs/serve_demo.py down
 ```
@@ -192,9 +197,10 @@ rc_car/        RC car study: Anyscale Job, depth, prompts, video assembly
 jobs/          drivers: checkpoint staging, depth probe, latency profile, Serve launcher, bundling
 src/offroad_ray/
   dataset/     download, clip planning, manifest
-  inference/   CosmosActor, subprocess worker, scheduler
-  quality/     metrics, review page, VLM judge
-  reporting/   benchmark charts, montages, HTML report
+  pipeline.py  the batch pipeline: Ray Data, calling Ray Serve for generation
+  inference/   Cosmos engine, subprocess worker, request builder
+  quality/     metrics, VLM judge
+  reporting/   montages, HTML report, GPU usage
   serve/       Ray Serve app + UI
 templates/     Anyscale template version (notebooks, Serve app, CPU replay)
 docs/          README media

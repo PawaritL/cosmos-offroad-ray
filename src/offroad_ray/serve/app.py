@@ -3,7 +3,7 @@
 Two deployments:
 
 * ``Painter`` (1 GPU each, ``max_ongoing_requests=1``): owns one persistent Cosmos
-  subprocess through ``CosmosActor`` (the same class the batch pipeline uses), so
+  subprocess through ``CosmosEngine`` (the same class the batch pipeline uses), so
   the model loads once per replica and every request pays only generation time.
 * ``PaintAPI`` (FastAPI ingress, CPU): job API + the single-page UI. ``POST /api/paint``
   returns a job id immediately; the browser polls ``GET /api/jobs/<id>``. Ray Serve's
@@ -47,10 +47,10 @@ def _rid(scene: dict, prompt: str, seed: int, resolution: str, tag: str) -> str:
                   graceful_shutdown_timeout_s=120)
 class Painter:
     def __init__(self, settings: dict):
-        from offroad_ray.inference.actor import CosmosActor
+        from offroad_ray.inference.engine import CosmosEngine
         ctx = serve.get_replica_context()
         idx = abs(hash(ctx.replica_id.unique_id)) % 10_000
-        self.engine = CosmosActor(idx, settings)
+        self.engine = CosmosEngine(idx, settings)
         self.info = self.engine.info()
         self.served = 0
 
@@ -131,7 +131,7 @@ class PaintAPI:
             "kind": "serve_demo", "meta": self.meta})
 
     def _check_budget(self) -> None:
-        from offroad_ray.reporting.benchmark import budget_status
+        from offroad_ray.reporting.budget import budget_status
         b = budget_status(ROOT)
         g = b["gpu_phase_wall_time_h"]
         # Limits come from the launcher (meta): replicas can import an older offroad_ray copy that

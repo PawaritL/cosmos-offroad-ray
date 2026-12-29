@@ -14,7 +14,5 @@ generation:
   seeds: [101]
   control_weights: [1.0]
   guardrails: true
-scheduler:
-  num_actors: 2
-budget:
-  max_generation_attempts: 20
+serve:
+  max_gpus: 2

@@ -22,9 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from offroad_ray.cli import _catalog  # noqa: E402
 from offroad_ray.config import load_config  # noqa: E402
-from offroad_ray.inference.scheduler import actor_settings  # noqa: E402
+from offroad_ray.inference.requests import engine_settings  # noqa: E402
 from offroad_ray.ray_env import init_ray, runtime_env  # noqa: E402
-from offroad_ray.reporting.benchmark import budget_status  # noqa: E402
+from offroad_ray.reporting.budget import budget_status  # noqa: E402
 
 APP = "paint"
 
@@ -65,7 +65,7 @@ def up(a) -> int:
     ns = root / session
     ns.mkdir(parents=True, exist_ok=True)
     scenes = build_scenes(cfg, root / "thumbs")
-    settings = actor_settings(cfg, str(ns), hf_offline=True)
+    settings = engine_settings(cfg, str(ns), hf_offline=True)
     settings["guardrails"] = bool(a.guardrails)
     settings["request_timeout_s"] = 1800
     settings["engine_options"] = {"encode_cache": True, "encode_cache_verify": False,  # verified exact (max diff 0.0, 16 hits, s20261119_153944)

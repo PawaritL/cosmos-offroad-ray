@@ -1,7 +1,7 @@
-"""Ray actor that owns one persistent Cosmos inference subprocess on one GPU.
+"""One persistent Cosmos inference subprocess on one GPU, owned by a Ray Serve replica.
 
-The actor runs in the Anyscale Python environment. It never imports torch or
-cosmos. The subprocess inherits the actor's CUDA_VISIBLE_DEVICES, so the
+The replica runs in the Anyscale Python environment. It never imports torch or
+cosmos. The subprocess inherits the replica's CUDA_VISIBLE_DEVICES, so the
 subprocess-local device 0 is the GPU Ray assigned; no physical ordinal is
 hard-coded anywhere.
 """
@@ -14,7 +14,6 @@ import shutil
 import signal
 import socket
 import subprocess
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -30,65 +29,10 @@ class ChildFailure(RuntimeError):
     """Subprocess died, hung or broke protocol: an infrastructure failure."""
 
 
-class GpuSampler(threading.Thread):
-    """Samples NVML for this actor's GPU and the process tree's CPU/RSS."""
-
-    def __init__(self, interval_s: float = 1.0) -> None:
-        super().__init__(daemon=True)
-        self.interval_s = interval_s
-        self.samples: list[dict] = []
-        self._stop = threading.Event()
-        self._lock = threading.Lock()
-        self.child_pid: int | None = None
-        self.error: str | None = None
-
-    def run(self) -> None:
-        try:
-            import psutil
-            import pynvml
-            pynvml.nvmlInit()
-            cvd = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]
-            h = (pynvml.nvmlDeviceGetHandleByUUID(cvd) if cvd.startswith("GPU-")
-                 else pynvml.nvmlDeviceGetHandleByIndex(int(cvd)))
-            self.uuid = pynvml.nvmlDeviceGetUUID(h)
-            me = psutil.Process()
-        except Exception as e:
-            self.error = f"{type(e).__name__}: {e}"
-            return
-        while not self._stop.is_set():
-            try:
-                u = pynvml.nvmlDeviceGetUtilizationRates(h)
-                m = pynvml.nvmlDeviceGetMemoryInfo(h)
-                p = pynvml.nvmlDeviceGetPowerUsage(h) / 1000.0
-                cpu = rss = 0.0
-                procs = [me] + me.children(recursive=True)
-                for pr in procs:
-                    try:
-                        cpu += pr.cpu_percent(None)
-                        rss += pr.memory_info().rss
-                    except Exception:
-                        pass
-                with self._lock:
-                    self.samples.append({"t": time.time(), "gpu_util": u.gpu, "mem_util": u.memory,
-                                         "mem_used_gb": round(m.used / 1e9, 2), "power_w": round(p, 1),
-                                         "cpu_pct": round(cpu, 1), "rss_gb": round(rss / 1e9, 2)})
-            except Exception as e:
-                self.error = f"{type(e).__name__}: {e}"
-            self._stop.wait(self.interval_s)
-
-    def drain(self) -> list[dict]:
-        with self._lock:
-            out, self.samples = self.samples, []
-        return out
-
-    def stop(self) -> None:
-        self._stop.set()
-
-
-class CosmosActor:
-    def __init__(self, actor_index: int, settings: dict) -> None:
+class CosmosEngine:
+    def __init__(self, engine_index: int, settings: dict) -> None:
         self.t_created = time.time()
-        self.idx = actor_index
+        self.idx = engine_index
         self.s = settings
         self.host = socket.gethostname()
         self.node_ip = ray.util.get_node_ip_address()
@@ -96,11 +40,9 @@ class CosmosActor:
         self.cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
         self.served = 0
         self.busy_s = 0.0
-        self.sampler = GpuSampler(settings.get("telemetry_interval_s", 1.0))
-        self.sampler.start()
-        self.scratch = Path(settings["scratch"]) / f"actor{actor_index}.{os.getpid()}"
+        self.scratch = Path(settings["scratch"]) / f"engine{engine_index}.{os.getpid()}"
         make_owned_dir(self.scratch)
-        self.log_path = Path(settings["log_dir"]) / f"actor{actor_index}.{self.host}.{os.getpid()}.child.log"
+        self.log_path = Path(settings["log_dir"]) / f"engine{engine_index}.{self.host}.{os.getpid()}.child.log"
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._start_child()
         t0 = time.time()
@@ -147,7 +89,6 @@ class CosmosActor:
         os.close(wfd)  # parent keeps only the read end so child death gives EOF
         self._rfd = rfd
         self._buf = b""
-        self.sampler.child_pid = self.proc.pid
 
     def _readline(self, timeout: float | None) -> bytes:
         deadline = None if timeout is None else time.time() + timeout
@@ -190,9 +131,8 @@ class CosmosActor:
 
     # -------------------------------------------------------------- interface
     def info(self) -> dict:
-        return {"actor_index": self.idx, "host": self.host, "node_ip": self.node_ip,
+        return {"engine_index": self.idx, "host": self.host, "node_ip": self.node_ip,
                 "ray_gpu_ids": self.gpu_ids, "cuda_visible_devices": self.cvd,
-                "nvml_uuid": getattr(self.sampler, "uuid", None), "sampler_error": self.sampler.error,
                 "child_pid": self.proc.pid, "child_info": self.child_info, "init_s": round(self.init_s, 2),
                 "t_created": self.t_created, "t_ready": self.t_ready, "child_log": str(self.log_path)}
 
@@ -215,7 +155,7 @@ class CosmosActor:
             raise
         t_gen = time.time()
         rec: dict[str, Any] = {
-            "request_id": req["request_id"], "actor_index": self.idx, "host": self.host,
+            "request_id": req["request_id"], "engine_index": self.idx, "host": self.host,
             "node_ip": self.node_ip, "cuda_visible_devices": self.cvd,
             "gpu_uuid": self.child_info.get("device_uuid"),
             "child_status": res.get("status"), "child_seconds": res.get("seconds"),
@@ -264,12 +204,8 @@ class CosmosActor:
         rec["validate_s"] = round(rec["t_end"] - t_gen, 3)
         self.served += 1
         self.busy_s += rec["t_end"] - t_start
-        rec["actor_served"] = self.served
+        rec["engine_served"] = self.served
         return rec
-
-    def telemetry(self) -> dict:
-        return {"actor_index": self.idx, "host": self.host, "samples": self.sampler.drain(),
-                "sampler_error": self.sampler.error}
 
     def _kill_child(self) -> None:
         try:
@@ -285,12 +221,11 @@ class CosmosActor:
         except Exception:
             self._kill_child()
         finally:
-            self.sampler.stop()
             try:
                 self._log.close()
             except Exception:
                 pass
-        return {"actor_index": self.idx, "served": self.served, "busy_s": round(self.busy_s, 2),
+        return {"engine_index": self.idx, "served": self.served, "busy_s": round(self.busy_s, 2),
                 "exit_code": self.proc.poll()}
 
     def __del__(self):

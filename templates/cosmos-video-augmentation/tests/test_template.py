@@ -62,7 +62,7 @@ def test_quality():
 
 
 def test_configs():
-    for name in ("quickstart", "main", "benchmark"):
+    for name in ("quickstart", "main"):
         cfg = load_config(HERE / "configs" / f"{name}.yaml")
         assert cfg.generation.guardrails is True
     assert [c.name for c in load_config(HERE / "configs" / "quickstart.yaml").generation.conditions] == \

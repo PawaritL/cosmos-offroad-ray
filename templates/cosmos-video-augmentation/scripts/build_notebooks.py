@@ -32,47 +32,21 @@ NB01 = [
 
 This notebook covers the batch side of the workflow:
 
-1. **Ray Core**: tasks and actors, the building blocks of the generation pool.
-2. **Ray Data**: turning raw TartanDrive 2.0 camera frames into model-ready clips and edge controls.
-3. **Generation**: a pool of persistent GPU actors running NVIDIA Cosmos Transfer 2.5.
+1. **Ray Data and Ray Serve**: what each one does here.
+2. **Preparation**: turning raw TartanDrive 2.0 camera frames into model-ready clips and edge controls.
+3. **Generation**: a Ray Data pipeline that calls NVIDIA Cosmos Transfer 2.5 on Ray Serve.
 4. **Scaling**: the same 24 requests on 1, 2, 4 and 8 GPUs.
 
 With `USE_GPUS = False` (the default) every cell runs on CPU and reads stored results from the data bundle. Set `USE_GPUS = True` to generate live.''',
 SETUP,
-'''md:## 1. Ray Core in brief
+'''md:## 1. Ray Data and Ray Serve in brief
 
-A **task** is a function that runs somewhere on the cluster. An **actor** is a class instance that lives on one node and keeps its state between calls. The generation pool in this template is built from actors, because loading Cosmos Transfer 2.5 takes about a minute and should happen once per GPU, not once per clip.''',
+**Ray Data** streams rows through a chain of steps spread over the cluster's CPUs. **Ray Serve** keeps a model loaded in long-lived **replicas**, sends them requests and changes their number as GPUs come and go. This template uses both, because loading Cosmos Transfer 2.5 takes about a minute and should happen once per GPU, not once per clip.''',
 '''import ray
 from offroad_ray.ray_env import init_ray
 
 init_ray()
 print({k: v for k, v in ray.cluster_resources().items() if k in ("CPU", "GPU", "memory")})''',
-'''from pathlib import Path
-
-@ray.remote(num_cpus=1)
-def probe_clip(path: str) -> dict:
-    """A task: read the video header of one clip."""
-    from offroad_ray.video_io import probe
-    p = probe(path)
-    return {"clip": Path(path).parent.name, "width": p["width"], "height": p["height"],
-            "frames": p["frames"], "fps": round(p["fps"], 2)}
-
-refs = [probe_clip.remote(str(nh.MEDIA / sid / "src.mp4")) for sid in nh.scenes()]   # runs in parallel
-pd.DataFrame(ray.get(refs))''',
-'''@ray.remote(num_cpus=0.5)
-class FrameReader:
-    """An actor: state (here a call counter) persists between calls, as a loaded model does."""
-    def __init__(self):
-        self.calls = 0
-
-    def first_frame_shape(self, path: str):
-        import cv2
-        self.calls += 1
-        ok, frame = cv2.VideoCapture(path).read()
-        return frame.shape, self.calls
-
-reader = FrameReader.remote()
-ray.get([reader.first_frame_shape.remote(str(nh.MEDIA / sid / "src.mp4")) for sid in list(nh.scenes())[:3]])''',
 '''md:## 2. Prepare clips with Ray Data
 
 TartanDrive 2.0 records the ATV's front camera at 10 Hz. Cosmos Transfer 2.5 expects 93 frames at 16 fps, plus a control video: here, the Canny edge map of every frame. The preparation pipeline decodes frames, checks timestamps, resamples by repeating the nearest frame, encodes the model input, verifies it by decoding it back and computes the edge control. Ray Data spreads this across CPUs with one clip per block.
@@ -86,7 +60,7 @@ ds = (ray.data.from_items(runs)
 ds.write_parquet(catalog_dir)
 ```
 
-The cell below runs the pipeline live when the raw footage is present (`python scripts/setup_data.py --with-raw`, about 1.5 GB). Otherwise it shows the stored statistics from the original 27-clip run.''',
+The cell below runs this preparation step live when the raw footage is present (`python scripts/setup_data.py --with-raw`, about 1.5 GB). Otherwise it shows the stored statistics from the original 27-clip run.''',
 '''from offroad_ray.config import load_config
 
 cfg = load_config("configs/quickstart.yaml")
@@ -99,33 +73,35 @@ else:
 {k: stats[k] for k in ("ok", "rows", "wall_s", "cache_hits") if k in stats}''',
 '''from IPython.display import Image
 Image(str(nh.RESULTS / "dataset" / "contact_sheet.jpg"), width=900)''',
-'''md:## 3. Generate with persistent GPU actors
+'''md:## 3. Generate: Ray Data calls Ray Serve
 
-Each actor owns one GPU and one long-lived child process running Cosmos Transfer 2.5 in its own Python environment, so its pinned PyTorch and CUDA stack never conflicts with the driver. The model loads once per actor and serves every request sent to that GPU.
-
-A scheduler built on `ray.wait` keeps one request in flight per actor and dispatches the next one as soon as an actor is free. It retries infrastructure failures on a replacement actor, never retries a guardrail block, validates each output and writes a record per request, so an interrupted run resumes from the last completed request.
+One Ray Data pipeline runs the whole batch job, and Ray Serve owns the GPUs:
 
 ```python
-while pending or in_flight:
-    done, _ = ray.wait(list(in_flight), num_returns=1, timeout=5.0)
-    for ref in done:
-        i, req, t0 = in_flight.pop(ref)
-        record(req, ray.get(ref))
-        free.append(i)
-    while free and pending:
-        i, req = free.popleft(), pending.popleft()
-        in_flight[actors[i].generate.remote(req)] = (i, req, time.time())
-```''',
+(ray.data.read_parquet("clips.parquet")
+    .repartition(target_num_rows_per_block=1)   # stream clip by clip
+    .map(prepare, num_cpus=2, concurrency=16)
+    .map(GenerateOnServe, ...)                  # sends each variant to Ray Serve, uses no GPU
+    .map(score, num_cpus=2)
+    .write_parquet("results"))
+```
+
+* **One model per GPU.** Each Serve replica owns one GPU and one long-lived child process running Cosmos Transfer 2.5 in its own Python environment, so its pinned PyTorch and CUDA stack never conflicts with Ray. The model loads once and serves every request sent to that GPU.
+* **Fewer or more GPUs.** Serve scales between 1 replica and `max_gpus`. If a GPU is taken away, the pipeline sends the lost request to another replica and keeps going.
+* **Resume.** Ray Data checkpoints finished clips, so running the pipeline again only does what is missing.
+
+The full code is in [offroad_ray/pipeline.py](offroad_ray/pipeline.py). With `USE_GPUS = True`, the next cell prepares 1 clip, generates 2 conditions and scores them. It needs the raw footage (`python scripts/setup_data.py --with-raw`).''',
 '''if USE_GPUS:
-    from offroad_ray.cli import _catalog
-    from offroad_ray.inference.scheduler import build_requests, run_pool
-    ns = str(cfg.paths.runs_dir / cfg.name / "main")
-    requests = build_requests(cfg, _catalog(cfg), ns)
-    summary = run_pool(cfg, requests, ns, num_actors=cfg.scheduler.num_actors, resume=True)
-    manifest = nh.read_jsonl(Path(ns) / "manifest.jsonl")
-else:
-    manifest = nh.read_jsonl(nh.RESULTS / "main" / "manifest.jsonl")   # 24 clips x 4 conditions x 3 seeds
-    summary = nh.read_json(nh.RESULTS / "main" / "pool_summary.json")
+    from offroad_ray.pipeline import run_pipeline
+    out_dir = cfg.paths.runs_dir / cfg.name / "pipeline"
+    run_pipeline(cfg, str(out_dir), max_gpus=cfg.serve.max_gpus)
+    for outputs in pd.read_parquet(out_dir / "results")["outputs"]:
+        display(pd.DataFrame(list(outputs)))''',
+'''md:### Results of the full run
+
+The stored results below come from the original 288-clip study. They were measured with an earlier version of this template that used a fixed pool of Ray Core actors. The Ray Data + Ray Serve pipeline has not been benchmarked yet.''',
+'''manifest = nh.read_jsonl(nh.RESULTS / "main" / "manifest.jsonl")   # 24 clips x 4 conditions x 3 seeds
+summary = nh.read_json(nh.RESULTS / "main" / "pool_summary.json")
 
 print(f"{len(manifest)} requests, {summary['wall_s']:.0f} s wall on {summary['num_actors']} GPUs")
 manifest["status"].value_counts()''',
@@ -139,7 +115,9 @@ nh.show_strip([nh.MEDIA / sid / "src.mp4", nh.MEDIA / sid / "autumn.mp4", nh.MED
               ["real", "autumn", "night rain"])''',
 '''md:## 4. Scaling from 1 to 8 GPUs
 
-The same 24 requests ran on 1, 2, 4 and 8 actors. The median request time stays flat, so actors do not slow each other down. End-to-end speedup is lower because every actor first loads the model (about 106 seconds), which only 3 requests per actor amortize in the 8-actor case.''',
+The same 24 requests ran on 1, 2, 4 and 8 GPUs, with one actor per GPU. These numbers were measured with an earlier version of this template that used a fixed pool of Ray Core actors. The Ray Data + Ray Serve pipeline has not been benchmarked yet.
+
+The median request time stays flat, so actors do not slow each other down. End-to-end speedup is lower because every actor first loads the model (about 106 seconds), which only 3 requests per actor amortize in the 8-actor case.''',
 '''scaling = nh.scaling_frame()
 scaling''',
 '''nh.plot_scaling(scaling)''',
@@ -147,7 +125,7 @@ scaling''',
 '''md:## Next
 
 * [02_quality_and_review.ipynb](02_quality_and_review.ipynb) scores the outputs with a Ray Data pass on CPU.
-* [03_serve.ipynb](03_serve.ipynb) puts the same actors behind an interactive Ray Serve application.''',
+* [03_serve.ipynb](03_serve.ipynb) puts the same model behind an interactive Ray Serve application.''',
 ]
 
 NB02 = [
@@ -230,7 +208,7 @@ NB03 = [
 
 This notebook deploys the interactive application: pick a real drive, choose a condition, and Cosmos Transfer 2.5 generates it on a GPU.
 
-* **`Painter`**: 1 GPU per replica, `max_ongoing_requests=1`. Wraps the same actor class as the batch pipeline, so the model loads once per replica.
+* **`Painter`**: 1 GPU per replica, `max_ongoing_requests=1`. Wraps the same engine class as the batch pipeline, so the model loads once per replica.
 * **`PaintAPI`**: a FastAPI front end on CPU. It serves the page and a job API: `POST /api/paint` returns job IDs at once and the browser polls for progress.
 * **Scene affinity**: scene IDs are passed as multiplexed model IDs, so Serve sends repeat requests for a drive to a replica that has already encoded it.
 
@@ -240,7 +218,7 @@ SETUP,
 @serve.deployment(max_ongoing_requests=1, ray_actor_options={"num_gpus": 1, "num_cpus": 4})
 class Painter:
     def __init__(self, settings):
-        self.engine = CosmosActor(idx, settings)          # same engine as the batch pipeline
+        self.engine = CosmosEngine(idx, settings)         # same engine as the batch pipeline
 
     @serve.multiplexed(max_num_models_per_replica=12)
     async def _scene(self, scene_id): return scene_id

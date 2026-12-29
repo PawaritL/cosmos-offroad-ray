@@ -16,7 +16,5 @@ generation:
   conditions_file: conditions_v2.yaml
   seeds: [101]
   control_weights: [0.6]
-scheduler:
-  num_actors: 8
-budget:
-  max_generation_attempts: 500
+serve:
+  max_gpus: 8

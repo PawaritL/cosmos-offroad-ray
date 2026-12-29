@@ -1,5 +1,5 @@
 # Template image: Ray plus the isolated NVIDIA Cosmos Transfer 2.5 environment.
-# Ray and the notebooks use the base Python; Cosmos runs in /opt/cosmos as a subprocess of each GPU actor.
+# Ray and the notebooks use the base Python; Cosmos runs in /opt/cosmos as a subprocess of each GPU replica.
 ARG BASE_IMAGE=anyscale/ray:2.60.0-py313-cu130
 FROM ${BASE_IMAGE}
 

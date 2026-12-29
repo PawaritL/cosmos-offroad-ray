@@ -26,9 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from offroad_ray.cli import _catalog  # noqa: E402
 from offroad_ray.config import load_config  # noqa: E402
-from offroad_ray.inference.scheduler import actor_settings, build_requests, ledger_dir  # noqa: E402
+from offroad_ray.inference.requests import build_requests, engine_settings  # noqa: E402
 from offroad_ray.ray_env import init_ray  # noqa: E402
-from offroad_ray.reporting.benchmark import budget_status  # noqa: E402
+from offroad_ray.reporting.budget import budget_status, ledger_dir  # noqa: E402
 from offroad_ray.storage import atomic_write_json  # noqa: E402
 
 PROMPT = ("A violent snowstorm in the backcountry. Strong wind drives thick blowing snow sideways across "
@@ -62,15 +62,16 @@ def main() -> int:
     cfg = load_config("configs/pilot.yaml")
     ns = Path(cfg.paths.root) / "runs" / "latency_profile" / time.strftime("p%Y%m%d_%H%M%S")
     (ns / "logs").mkdir(parents=True, exist_ok=True)
-    req0 = build_requests(cfg, _catalog(cfg), str(ns))[0]
+    clip = min((c for c in _catalog(cfg) if c["status"] == "ok"), key=lambda c: (c["run_id"], c["clip_index"]))
+    req0 = build_requests(cfg, clip, str(ns))[0]
 
     ray = init_ray()
     from ray.util.placement_group import placement_group
     from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
-    from offroad_ray.inference.actor import CosmosActor
-    Actor = ray.remote(CosmosActor)
+    from offroad_ray.inference.engine import CosmosEngine
+    Actor = ray.remote(CosmosEngine)
 
-    base_settings = actor_settings(cfg, str(ns), hf_offline=True)
+    base_settings = engine_settings(cfg, str(ns), hf_offline=True)
     base_settings["guardrails"] = False
     base_settings["request_timeout_s"] = 1800
 

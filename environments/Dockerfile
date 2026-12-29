@@ -36,7 +36,6 @@ RUN pip install --no-cache-dir \
         pillow==11.3.0 \
         jinja2==3.1.6 \
         matplotlib==3.10.8 \
-        nvidia-ml-py==13.580.82 \
         pytest==8.4.2
 
 # Build-time checks (no GPU needed).
