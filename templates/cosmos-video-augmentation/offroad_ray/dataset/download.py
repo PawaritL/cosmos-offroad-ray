@@ -119,12 +119,11 @@ def fetch_run(run_id: str, camera: str, raw_dir: str) -> dict:
 def fetch_runs(runs: list[str], camera: str, raw_dir: str, max_download_gb: float) -> list[dict]:
     """Budget-check, then fetch runs in parallel as Ray tasks on worker nodes."""
     import ray
-    from offroad_ray.ray_env import WORKER_ONLY
 
     sizes = {r: head_size(r, f"{camera}.tar") for r in runs}
     already = {r for r in runs if (Path(raw_dir) / r / f"{camera}.tar.meta.json").exists()}
     new_gb = sum(s for r, s in sizes.items() if r not in already) / 1e9
     if new_gb > max_download_gb:
         raise RuntimeError(f"planned new download {new_gb:.2f} GB exceeds max_download_gb={max_download_gb}")
-    task = ray.remote(num_cpus=1, resources=WORKER_ONLY, max_retries=2)(fetch_run)
+    task = ray.remote(num_cpus=1, max_retries=2)(fetch_run)
     return ray.get([task.remote(r, camera, raw_dir) for r in runs])

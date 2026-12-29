@@ -56,7 +56,7 @@ def main() -> int:
     from offroad_ray.config import load_config
     from offroad_ray.inference.requests import engine_settings
     from offroad_ray.reporting.budget import ledger_dir
-    from offroad_ray.ray_env import WORKER_ONLY, init_ray
+    from offroad_ray.ray_env import init_ray
     from offroad_ray.storage import atomic_write_json
     from offroad_ray.cli import _catalog
 
@@ -73,7 +73,7 @@ def main() -> int:
         "resolution": "720", "max_frames": 93, "num_video_frames_per_chunk": 93, "keep_input_resolution": True,
         "depth": {"control_weight": 1.0}}}
 
-    @ray.remote(num_gpus=1, num_cpus=4, resources=WORKER_ONLY)
+    @ray.remote(num_gpus=1, num_cpus=4)
     def run(spec: dict) -> dict:
         env = {"PATH": f"{os.path.dirname(s['cosmos_python'])}:/usr/bin:/bin:{os.path.expanduser('~/.local/bin')}",
                "HOME": os.environ.get("HOME", "/home/ray"), "CUDA_VISIBLE_DEVICES": os.environ.get("CUDA_VISIBLE_DEVICES", ""),

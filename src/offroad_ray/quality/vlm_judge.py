@@ -55,7 +55,6 @@ def items_from_sources(catalog: list[dict]) -> list[dict]:
 def run_judge(items: list[dict], out_dir: str, *, cosmos_python: str, hf_home: str, num_gpus: int = 8,
               log=print) -> pd.DataFrame:
     import ray
-    from offroad_ray.ray_env import WORKER_ONLY
     out = Path(out_dir)
     (out / "shards").mkdir(parents=True, exist_ok=True)
     worker_src = (Path(__file__).parent / "vlm_judge_worker.py").read_text()
@@ -78,7 +77,7 @@ def run_judge(items: list[dict], out_dir: str, *, cosmos_python: str, hf_home: s
     k0 = len(list((out / "shards").glob("shard_*.jsonl")))
     shards = [todo[i::num_gpus] for i in range(num_gpus)]
 
-    @ray.remote(num_gpus=1, num_cpus=4, resources=WORKER_ONLY)
+    @ray.remote(num_gpus=1, num_cpus=4)
     def judge_shard(idx: int, shard: list[dict]) -> dict:
         d = Path("/mnt/local_storage/vlm_judge")
         d.mkdir(parents=True, exist_ok=True)

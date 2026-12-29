@@ -1,8 +1,7 @@
 """Run build_cosmos_env.sh on a GPU worker node (not the CPU head) via a Ray task.
 
-The build does not need a GPU; it reserves CPUs only, but is pinned to a worker
-node by requiring the accelerator-shape custom resource fraction so it never
-lands on the head.
+The build needs CPUs but no GPU. The head node offers Ray no CPUs, so the task
+lands on a worker.
 """
 import os
 import subprocess
@@ -12,11 +11,9 @@ from pathlib import Path
 import ray
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "src"))
-from offroad_ray.ray_env import WORKER_ONLY  # noqa: E402
 
 
-@ray.remote(num_cpus=8, resources=WORKER_ONLY)
+@ray.remote(num_cpus=8)
 def build(script: str, env: dict) -> dict:
     import socket
     proc = subprocess.run(["bash", "-c", script], env={**os.environ, **env},

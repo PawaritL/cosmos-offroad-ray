@@ -289,7 +289,6 @@ def run_rows(cfg) -> list[dict]:
 def run_prepare(cfg, *, concurrency: int = 16) -> dict:
     """Execute the Ray Data preparation pipeline and write the catalog."""
     import ray
-    from offroad_ray.ray_env import WORKER_ONLY
 
     ph = compute_prep_hash(cfg)
     prepared_root = str(cfg.paths.prepared_dir)
@@ -298,9 +297,9 @@ def run_prepare(cfg, *, concurrency: int = 16) -> dict:
     ctx = ray.data.DataContext.get_current()
     ctx.enable_progress_bars = False
     ds = (ray.data.from_items(runs, override_num_blocks=len(runs))
-          .flat_map(plan_clips, num_cpus=1, resources=WORKER_ONLY)
+          .flat_map(plan_clips, num_cpus=1)
           .repartition(target_num_rows_per_block=1)   # one clip per block -> real parallelism
-          .map(prepare_clip, num_cpus=2, resources=WORKER_ONLY,
+          .map(prepare_clip, num_cpus=2,
                compute=ray.data.TaskPoolStrategy(size=concurrency)))
     out_dir = Path(prepared_root) / ph / "catalog"
     tmp_dir = out_dir.with_name(f"catalog.tmp.{int(t0)}")

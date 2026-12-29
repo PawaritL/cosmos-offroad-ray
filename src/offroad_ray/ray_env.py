@@ -24,11 +24,6 @@ THREAD_ENV = {
     "OFFROAD_FFMPEG_THREADS": "2",
 }
 
-# Custom resource present only on GPU worker nodes; requesting a tiny fraction
-# keeps CPU work off the head (which also advertises 0 CPUs to Ray here).
-# Set OFFROAD_GPU_SHAPE for other GPU nodes, e.g. 1xH100.
-WORKER_ONLY = {f"anyscale/accelerator_shape:{os.environ.get('OFFROAD_GPU_SHAPE', '1xA100-80G')}": 0.001}
-
 
 def pinned_requirements() -> list[str]:
     data = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())

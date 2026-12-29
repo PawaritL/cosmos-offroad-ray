@@ -103,7 +103,6 @@ def hf_access_check(cosmos_python: str, hf_home: str, out_json: str) -> dict:
     Reports per-repo ok/error and the resolved commit; never reads or prints the token.
     """
     import ray
-    from offroad_ray.ray_env import WORKER_ONLY
     code = r'''
 import json, sys
 from huggingface_hub import hf_hub_download, HfApi
@@ -119,7 +118,7 @@ for repo, rev, fn in repos:
 print(json.dumps(out))
 '''
 
-    @ray.remote(num_cpus=1, resources=WORKER_ONLY)
+    @ray.remote(num_cpus=1)
     def run():
         import os
         env = {"PATH": f"{os.path.dirname(cosmos_python)}:/usr/bin:/bin", "HOME": os.environ.get("HOME", "/home/ray"),

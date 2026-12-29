@@ -6,7 +6,6 @@ environment; it runs in a separate interpreter launched as a subprocess.
 """
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -21,10 +20,6 @@ THREAD_ENV = {
     "OFFROAD_FFMPEG_THREADS": "2",
 }
 
-# Optional custom resource that pins CPU-heavy work to worker nodes, as JSON, for example
-# OFFROAD_WORKER_RESOURCE='{"anyscale/accelerator_shape:1xA100-80G": 0.001}'. Empty by default,
-# so CPU stages run on any node with free CPUs.
-WORKER_ONLY = json.loads(os.environ.get("OFFROAD_WORKER_RESOURCE", "{}"))
 
 
 def runtime_env(extra_env: dict | None = None) -> dict:
@@ -32,7 +27,7 @@ def runtime_env(extra_env: dict | None = None) -> dict:
     (Dockerfile) or from requirements.txt installed in the Workspace."""
     import offroad_ray  # noqa: F401  (ensure importable before shipping)
     env = {**THREAD_ENV, **(extra_env or {})}
-    for k in ("COSMOS_SHARED", "COSMOS_ENV_ROOT", "OFFROAD_WORKER_RESOURCE", "HF_TOKEN"):
+    for k in ("COSMOS_SHARED", "COSMOS_ENV_ROOT", "HF_TOKEN"):
         if os.environ.get(k):
             env.setdefault(k, os.environ[k])
     rt = {"py_modules": [str(PROJECT_ROOT / "offroad_ray")], "env_vars": env}
