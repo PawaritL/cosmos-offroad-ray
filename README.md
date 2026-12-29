@@ -152,7 +152,7 @@ These steps run the trail study. For the RC car study, see [`rc_car/README.md`](
 [interactive replay](https://paint-the-trail.pages.dev/replay/) or the [Anyscale template](templates/cosmos-video-augmentation).
 
 **Requirements:** a Ray 2.60 cluster with NVIDIA GPUs with 80 GB of memory (tested on A100 for the trail study and H100 for the RC car study), shared storage at
-`/mnt/shared_storage`, a Hugging Face account with access to `nvidia/Cosmos-Transfer2.5-2B` and `nvidia/Cosmos-Guardrail1`.
+`/mnt/shared_storage` (set `OFFROAD_ROOT` to use another path, and `OFFROAD_GPU_SHAPE`, e.g. `1xH100`, for other GPU nodes), a Hugging Face account with access to `nvidia/Cosmos-Transfer2.5-2B` and `nvidia/Cosmos-Guardrail1`.
 
 ```bash
 # 1. Container image and environments

@@ -20,9 +20,11 @@ import statistics
 import time
 from pathlib import Path
 
+from offroad_ray.config import DEFAULT_ROOT
+
 PROJECT = Path(__file__).resolve().parents[3]
 RESULTS = PROJECT / "results"
-RUNS = Path("/mnt/shared_storage/cosmos-offroad/runs")
+RUNS = Path(DEFAULT_ROOT) / "runs"
 EXCLUDED = ("smoke", "serve_demo")
 NODES = 8  # GPU worker nodes held by the cluster during GPU phases
 

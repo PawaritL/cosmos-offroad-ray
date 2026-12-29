@@ -30,7 +30,9 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 from ray import serve
 
-ROOT = "/mnt/shared_storage/cosmos-offroad"
+from offroad_ray.config import DEFAULT_ROOT
+
+ROOT = DEFAULT_ROOT
 UI_HTML = (Path(__file__).parent / "ui.html")
 PEEK_DIR = Path(ROOT) / "runs" / "serve_demo" / "peek"  # small preview clips for the page header
 PEEK_FILES = {"real", "golden", "snow", "storm"}

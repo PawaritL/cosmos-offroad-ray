@@ -10,6 +10,8 @@ import os
 import tomllib
 from pathlib import Path
 
+from offroad_ray.config import DEFAULT_ROOT
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = PROJECT_ROOT / "src"
 
@@ -24,7 +26,8 @@ THREAD_ENV = {
 
 # Custom resource present only on GPU worker nodes; requesting a tiny fraction
 # keeps CPU work off the head (which also advertises 0 CPUs to Ray here).
-WORKER_ONLY = {"anyscale/accelerator_shape:1xA100-80G": 0.001}
+# Set OFFROAD_GPU_SHAPE for other GPU nodes, e.g. 1xH100.
+WORKER_ONLY = {f"anyscale/accelerator_shape:{os.environ.get('OFFROAD_GPU_SHAPE', '1xA100-80G')}": 0.001}
 
 
 def pinned_requirements() -> list[str]:
@@ -37,7 +40,7 @@ def runtime_env(extra_env: dict | None = None) -> dict:
     return {
         "py_modules": [str(SRC_DIR / "offroad_ray")],
         "pip": {"packages": pinned_requirements(), "pip_check": False},
-        "env_vars": {**THREAD_ENV, **(extra_env or {})},
+        "env_vars": {**THREAD_ENV, "OFFROAD_ROOT": DEFAULT_ROOT, **(extra_env or {})},
     }
 
 

@@ -2,10 +2,11 @@
 import json, os, socket, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from offroad_ray.config import DEFAULT_ROOT
 from offroad_ray.ray_env import init_ray, WORKER_ONLY
 import ray
 
-ROOT = "/mnt/shared_storage/cosmos-offroad"
+ROOT = DEFAULT_ROOT
 PY = f"{ROOT}/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13/venv/bin/python"
 OUT = f"{ROOT}/logs/stage_checkpoints.json"
 

@@ -12,9 +12,11 @@ from pathlib import Path
 import ray
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "src"))
+from offroad_ray.ray_env import WORKER_ONLY  # noqa: E402
 
 
-@ray.remote(num_cpus=8, resources={"anyscale/accelerator_shape:1xA100-80G": 0.001})
+@ray.remote(num_cpus=8, resources=WORKER_ONLY)
 def build(script: str, env: dict) -> dict:
     import socket
     proc = subprocess.run(["bash", "-c", script], env={**os.environ, **env},

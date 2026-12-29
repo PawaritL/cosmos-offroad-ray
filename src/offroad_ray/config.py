@@ -6,13 +6,14 @@ silently reusing stale outputs.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal
 
 import pydantic
 import yaml
 
-DEFAULT_ROOT = "/mnt/shared_storage/cosmos-offroad"
+DEFAULT_ROOT = os.environ.get("OFFROAD_ROOT", "/mnt/shared_storage/cosmos-offroad")
 
 
 class _Strict(pydantic.BaseModel):

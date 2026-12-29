@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from offroad_ray.storage import read_json
+from offroad_ray.config import DEFAULT_ROOT
 
 RESULTS = Path(__file__).resolve().parents[3] / "results"
 
@@ -18,7 +19,7 @@ def attempts_used(root) -> int:
     return sum(1 for _ in ledger_dir(root).glob("*.json"))
 
 
-def budget_status(root: str = "/mnt/shared_storage/cosmos-offroad") -> dict:
+def budget_status(root: str = DEFAULT_ROOT) -> dict:
     """Usage against the brief's ceilings, derived from on-disk records only."""
     pools = []
     for p in sorted(Path(root, "runs").glob("*/*/pool_summary.json")):

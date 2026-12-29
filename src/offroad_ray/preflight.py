@@ -13,8 +13,10 @@ import subprocess
 import time
 from pathlib import Path
 
+from offroad_ray.config import DEFAULT_ROOT
 
-def _gpu_probe() -> dict:
+
+def _gpu_probe(root: str) -> dict:
     import os
     import ray
 
@@ -29,7 +31,7 @@ def _gpu_probe() -> dict:
         "nvcc": sh("nvcc --version 2>/dev/null | tail -2 | head -1 || /usr/local/cuda/bin/nvcc --version | tail -2 | head -1"),
         "cpus_os": sh("nproc --all"), "mem_gb": sh("free -g | awk '/Mem/{print $2}'"),
         "local_storage": sh("df -h /mnt/local_storage | tail -1"),
-        "shared_storage": sh("df -h /mnt/shared_storage | tail -1"),
+        "shared_storage": sh(f"df -h {root} | tail -1"),
         "ffmpeg": sh("ffmpeg -version | head -1"), "libx264": "libx264" in sh("ffmpeg -hide_banner -encoders"),
     }
 
@@ -39,7 +41,7 @@ def cluster_inventory() -> dict:
     nodes = [n for n in ray.nodes() if n["Alive"]]
     gpu_nodes = [n for n in nodes if n["Resources"].get("GPU", 0) > 0]
     probe = ray.remote(num_gpus=1, num_cpus=1)(_gpu_probe)
-    probes = ray.get([probe.remote() for _ in range(int(sum(n["Resources"]["GPU"] for n in gpu_nodes)))])
+    probes = ray.get([probe.remote(DEFAULT_ROOT) for _ in range(int(sum(n["Resources"]["GPU"] for n in gpu_nodes)))])
     uuids = [p["nvidia_smi"].split(",")[-1].strip() for p in probes]
     return {
         "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -103,6 +105,7 @@ def hf_access_check(cosmos_python: str, hf_home: str, out_json: str) -> dict:
     Reports per-repo ok/error and the resolved commit; never reads or prints the token.
     """
     import ray
+    from offroad_ray.ray_env import WORKER_ONLY
     code = r'''
 import json, sys
 from huggingface_hub import hf_hub_download, HfApi
@@ -118,7 +121,7 @@ for repo, rev, fn in repos:
 print(json.dumps(out))
 '''
 
-    @ray.remote(num_cpus=1, resources={"anyscale/accelerator_shape:1xA100-80G": 0.001})
+    @ray.remote(num_cpus=1, resources=WORKER_ONLY)
     def run(hf_token):
         import os
         env = {"PATH": f"{os.path.dirname(cosmos_python)}:/usr/bin:/bin", "HOME": os.environ.get("HOME", "/home/ray"),

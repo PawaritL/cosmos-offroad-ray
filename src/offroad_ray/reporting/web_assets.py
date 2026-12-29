@@ -25,10 +25,12 @@ from pathlib import Path
 
 import numpy as np
 
+from offroad_ray.config import DEFAULT_ROOT
+
 PROJECT = Path(__file__).resolve().parents[3]
 SHOWCASE = PROJECT / "results" / "showcase"
 WEB = SHOWCASE / "web"
-RUNS = Path("/mnt/shared_storage/cosmos-offroad/runs")
+RUNS = Path(DEFAULT_ROOT) / "runs"
 GUARDED_NS = ["pilot", "main", "conditions_v3a", "conditions_v3b"]
 FORBIDDEN = ("smoke", "serve_demo")
 
