@@ -7,7 +7,9 @@
 set -euo pipefail
 DIFFUSERS_REF="${DIFFUSERS_REF:-d3d8af89e5b08a352cf47bba3a451c5fed9a49b1}"   # diffusers main, 2026-11-05
 PYTHON_VERSION="${PYTHON_VERSION:-3.13}"
-ROOT="${OFFROAD_ROOT:-/mnt/shared_storage/cosmos-offroad}"
+# /mnt/shared_storage is optional: some Kubernetes clouds only have /mnt/cluster_storage.
+STORAGE=/mnt/shared_storage; [[ -d $STORAGE ]] || STORAGE=/mnt/cluster_storage
+ROOT="${OFFROAD_ROOT:-$STORAGE/cosmos-offroad}"
 ENV_DIR="$ROOT/envs/cosmos3-${DIFFUSERS_REF:0:12}-cu130-py${PYTHON_VERSION}"
 export UV_PYTHON_INSTALL_DIR="$ENV_DIR/python" UV_CACHE_DIR="${UV_CACHE_DIR:-/tmp/uv-cache}" UV_LINK_MODE=copy
 

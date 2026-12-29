@@ -19,8 +19,6 @@ RUN sudo apt-get update && \
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    OFFROAD_ROOT=/mnt/shared_storage/cosmos-offroad \
-    HF_HOME=/mnt/shared_storage/cosmos-offroad/hf_home \
     PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 # Orchestration deps. No COPY allowed (Anyscale image builder), so pins are inlined here.

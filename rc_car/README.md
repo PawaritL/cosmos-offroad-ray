@@ -20,7 +20,7 @@ Requirements: the Cosmos environment and source checkout from [`environments/bui
 
 ```bash
 cd rc_car
-ROOT=/mnt/shared_storage/cosmos-offroad
+ROOT=/mnt/shared_storage/cosmos-offroad      # or /mnt/cluster_storage/cosmos-offroad if your cloud has no /mnt/shared_storage
 PY=$ROOT/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13/venv/bin/python
 
 # 1. Weights (needs Hugging Face access: export HF_TOKEN first) and input video

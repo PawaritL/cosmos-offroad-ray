@@ -19,7 +19,9 @@ COSMOS_COMMIT="${COSMOS_COMMIT:-45c6f0fb4c21d4bed8907a1e153326ad4b6686c0}"   # t
 COSMOS_TAG="${COSMOS_TAG:-v1.5.4}"
 CUDA_EXTRA="${CUDA_EXTRA:-cu130}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.13}"
-ROOT="${OFFROAD_ROOT:-/mnt/shared_storage/cosmos-offroad}"
+# /mnt/shared_storage is optional: some Kubernetes clouds only have /mnt/cluster_storage.
+STORAGE=/mnt/shared_storage; [[ -d $STORAGE ]] || STORAGE=/mnt/cluster_storage
+ROOT="${OFFROAD_ROOT:-$STORAGE/cosmos-offroad}"
 ENV_ID="ct25-${COSMOS_TAG}-${COSMOS_COMMIT:0:8}-${CUDA_EXTRA}-py${PYTHON_VERSION}"
 
 SRC_DIR="$ROOT/src/cosmos-transfer2.5-${COSMOS_COMMIT:0:12}"

@@ -13,7 +13,10 @@ from typing import Literal
 import pydantic
 import yaml
 
-DEFAULT_ROOT = os.environ.get("OFFROAD_ROOT", "/mnt/shared_storage/cosmos-offroad")
+# /mnt/shared_storage is optional on Anyscale, so some Kubernetes clouds do not have it.
+# Fall back to /mnt/cluster_storage there. OFFROAD_ROOT overrides both.
+STORAGE = "/mnt/shared_storage" if os.path.isdir("/mnt/shared_storage") else "/mnt/cluster_storage"
+DEFAULT_ROOT = os.environ.get("OFFROAD_ROOT", f"{STORAGE}/cosmos-offroad")
 
 
 class _Strict(pydantic.BaseModel):
