@@ -99,6 +99,7 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 ├── results/                        Stored results the notebooks show
 ├── scripts/                        Data setup, Cosmos environment build, notebook source
 ├── tests/test_template.py          CPU checks of the sample videos, configs and replay mode
+├── tests/test_gpu.py               End-to-end tests on 2 GPUs: lost nodes, reruns, autoscaling, online app
 └── Dockerfile, requirements.txt, compute_config.yaml
 ```
 
