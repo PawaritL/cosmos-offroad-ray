@@ -185,8 +185,7 @@ docs/          README media
 
 Alicia Chua, Alexandr Plashchinsky, Nickhil Gupta, Abhishek Sriram, Abhishek Monangi, Pawarit Laosunthara, Omar Shorbaji.
 
-Trail footage: [TartanDrive 2.0](https://theairlab.org/TartanDrive2), AirLab, Carnegie Mellon University, CC BY 4.0.
-RC car footage: Anyscale Robotics Lab.
-Models: [NVIDIA Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5), Cosmos-Guardrail1,
-Cosmos-Reason1-7B, Qwen3Guard,
-Video Depth Anything. Code: Apache-2.0.
+- **Trail footage:** [TartanDrive 2.0](https://theairlab.org/TartanDrive2), AirLab, Carnegie Mellon University, CC BY 4.0
+- **RC car footage:** Anyscale Robotics Lab
+- **Models:** [NVIDIA Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5), Cosmos-Guardrail1, Cosmos-Reason1-7B, Qwen3Guard, Video Depth Anything
+- **Code:** Apache-2.0
