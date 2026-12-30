@@ -72,7 +72,10 @@ cd "$SRC_DIR"
 uv --version
 uv python install "$PYTHON_VERSION"
 t0=$(date +%s)
-uv sync --locked --extra="$CUDA_EXTRA" --python "$PYTHON_VERSION" --no-dev
+sync=(uv sync --locked --extra="$CUDA_EXTRA" --python "$PYTHON_VERSION" --no-dev)
+# Parallel installs onto a network disk can fail on a file rename. Reinstall once if so:
+# a plain re-sync would keep half-copied packages.
+"${sync[@]}" || "${sync[@]}" --reinstall
 t1=$(date +%s)
 echo "[build] uv sync took $((t1-t0)) s"
 
