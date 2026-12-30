@@ -35,7 +35,6 @@ This notebook covers the batch side of the workflow:
 1. **Ray Data and Ray Serve**: what each one does here.
 2. **Preparation**: turning raw TartanDrive 2.0 camera frames into model-ready clips and edge controls.
 3. **Generation**: a Ray Data pipeline that calls NVIDIA Cosmos Transfer 2.5 on Ray Serve.
-4. **Scaling**: the same 24 requests on 1, 2, 4 and 8 GPUs.
 
 With `USE_GPUS = False` (the default) every cell runs on CPU with sample videos and stored results. Set `USE_GPUS = True` to generate live.''',
 SETUP,
@@ -104,14 +103,6 @@ The full code is in [offroad_ray/pipeline.py](offroad_ray/pipeline.py). With `US
 '''sid = "5d20270fcc"
 nh.show_strip([nh.MEDIA / sid / "src.mp4", nh.MEDIA / sid / "autumn.mp4", nh.MEDIA / sid / "night_rain.mp4"],
               ["real", "autumn", "night rain"])''',
-'''md:## 4. Scaling from 1 to 8 GPUs
-
-The same 24 requests ran on 1, 2, 4 and 8 GPUs.
-
-The median request time stays flat, so GPUs do not slow each other down. End-to-end speedup is lower because every GPU first loads the model (about 106 seconds), and with 8 GPUs each one then serves only 3 requests.''',
-'''scaling = nh.scaling_frame()
-scaling''',
-'''nh.plot_scaling(scaling)''',
 '''md:## Next
 
 * [02_quality_and_review.ipynb](02_quality_and_review.ipynb) scores the outputs with a Ray Data pass on CPU.

@@ -12,10 +12,6 @@ Video generation for physical AI with Ray and NVIDIA Cosmos Transfer 2.5
 
 </div>
 
-| **288 / 288** | **51.5 min** | **6.98x** | **100.9 s** |
-|:---:|:---:|:---:|:---:|
-| clips succeeded on the first attempt | full run on 8 A100s | generation speedup, 8 GPUs vs 1 | 8 drives in the live Ray Serve app |
-
 ## Keep the drive, change the world
 
 | | Trail study | RC car study |
@@ -38,6 +34,7 @@ Off-road perception models need night rain, snow and smoke, and those conditions
 This pipeline takes real clips from [TartanDrive 2.0](https://theairlab.org/TartanDrive2) (CMU AirLab, CC BY 4.0),
 computes a Canny edge map for every frame, and asks [Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5)
 for a new video. The edges keep the geometry; the text prompt sets light, weather, season and surface.
+All results use the Cosmos guardrails (text and video).
 
 <p align="center">
   <img src="docs/media/four_worlds.gif" width="720" alt="Golden hour, night rain, autumn and blizzard from the same recording and edge map">
@@ -67,18 +64,6 @@ for a new video. The edges keep the geometry; the text prompt sets light, weathe
   <br><sub>Interactive Ray Serve application: a drive and condition are selected, then 8 drives are generated in parallel on 8 GPUs (playback accelerated).</sub>
 </p>
 
-### 288 new clips in under an hour
-
-| GPU workers (1x A100 each) | Wall time | Generation speedup | Median per request |
-|---:|---:|---:|---:|
-| 1 | 2067.75 s | 1.00x | 79.79 s |
-| 2 | 1107.90 s | 1.96x | 80.19 s |
-| 4 | 624.94 s | 3.75x | 80.26 s |
-| 8 | 398.39 s | 6.98x | 80.27 s |
-
-Denoising (4 steps, distilled edge model) is 79% of each 80 s request, so throughput scales with the number of GPUs.
-All reported results use the Cosmos guardrails (text and video).
-
 ## RC car study: same drive, 9 new places
 
 The Anyscale Robotics Lab converted a Traxxas Sledge, a 1/8-scale RC car, into a research platform. This study takes a
@@ -97,7 +82,7 @@ The Anyscale Robotics Lab converted a Traxxas Sledge, a 1/8-scale RC car, into a
 1. **Prepare.** Convert the recording to 1280x720 at 15 fps.
 2. **Estimate depth.** Video Depth Anything computes one depth map per frame from the color video.
 3. **Describe each place.** Each prompt gives the shapes in the office a new identity: a desk becomes a medical cart, open booths become patient bays.
-4. **Generate in parallel.** One Ray worker per GPU loads the model once, then takes places from a shared queue.
+4. **Generate in parallel.** Each GPU loads the model once, then generates one place after another.
 
 **Control strength** sets the influence of the depth map. We compared three values across all nine places:
 
@@ -118,7 +103,6 @@ These are early results from one drive, judged from still frames, with no formal
 
 Both use the depth model with 35 steps at 720p on one GPU. The H100 clips ranged from 289 to 322 s. Treat the ratio as indicative: the A100 figure
 comes from a single clip of a different video, and that run also computed its depth map.
-Not measured yet: the distilled edge model on H100, multi-GPU scaling on H100, and any B200 performance.
 
 <details>
 <summary><b>RC car hardware and wiring</b></summary>

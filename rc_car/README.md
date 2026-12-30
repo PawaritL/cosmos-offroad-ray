@@ -8,7 +8,7 @@ use your own recording from a low, forward-facing camera.
 | `prepare_input.py` | Converts a 30 fps recording to 1280x720 at 15 fps |
 | `stage_weights.py` | Downloads the model weights to shared storage |
 | `looks.py` | The nine prompts and the negative prompt |
-| `job.py` | Anyscale Job entry: depth once, then one Ray worker per GPU |
+| `job.py` | Anyscale Job entry: depth once, then generation on every GPU |
 | `worker.py` | Runs in the Cosmos environment: depth, generation, checks |
 | `job.five.yaml`, `job.four.yaml` | The two Jobs behind the published grid |
 | `make_videos.sh`, `label_videos.sh` | Trim, build the 3x3 grid and add labels |

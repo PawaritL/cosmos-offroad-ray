@@ -25,15 +25,6 @@ def test_sample_videos():
             assert (ROOT / "media" / sid / f"{c}.mp4").exists(), (sid, c)
 
 
-def test_scaling():
-    s = json.loads((HERE / "results" / "scaling.json").read_text())
-    by_n = {r["num_actors"]: r for r in s["scaling"]}
-    assert by_n[8]["speedup_gen"] == 6.976 and by_n[8]["efficiency_gen"] == 0.872
-    assert by_n[8]["speedup_e2e"] == 5.19
-    med = {p["num_actors"]: p["per_request_child_s_median"] for p in s["points"]}
-    assert med[1] == 79.79 and med[8] == 80.27
-
-
 def test_configs():
     for name in ("quickstart", "main"):
         cfg = load_config(HERE / "configs" / f"{name}.yaml")

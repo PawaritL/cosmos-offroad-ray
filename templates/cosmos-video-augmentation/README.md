@@ -28,7 +28,7 @@ Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://pain
 
    | Notebook | Ray library | What you do | Without GPUs (default) | With GPUs (`USE_GPUS = True`) |
    |---|---|---|---|---|
-   | [01_prepare_and_generate.ipynb](01_prepare_and_generate.ipynb) | Ray Data, Ray Serve | Clip preparation, a streaming pipeline that generates on Ray Serve, scaling from 1 to 8 GPUs | Sample videos and the stored scaling benchmark | Prepares 1 clip and generates 2 conditions on up to 2 GPUs |
+   | [01_prepare_and_generate.ipynb](01_prepare_and_generate.ipynb) | Ray Data, Ray Serve | Clip preparation, then a streaming pipeline that generates on Ray Serve | Sample videos and stored results | Prepares 1 clip and generates 2 conditions on up to 2 GPUs |
    | [02_quality_and_review.ipynb](02_quality_and_review.ipynb) | Ray Data | Scores outputs for structure, temporal stability and color; a failure case | Runs live on CPU over the sample videos | Same |
    | [03_serve.ipynb](03_serve.ipynb) | Ray Serve | Deploys the interactive application and calls its API | Replay mode: the full application on CPU, preset conditions | Live generation on `PAINT_REPLICAS` GPUs |
 
@@ -48,14 +48,10 @@ Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://pain
 
 All results use guardrails on, 8 A100 80 GB GPUs on separate nodes.
 
-* **288 clips in 51.5 minutes, every request successful on its first attempt**: 24 clips × 4 conditions × 3 seeds, with no out-of-memory errors or infrastructure failures.
-* **Per-request time stays flat as GPUs are added**: the median request takes 79.79 s on 1 GPU and 80.27 s with 8, for a 6.98x generation speedup (87% efficiency).
 * **Denoising dominates**: 79% of each 80.3-second request.
 * **Live generation**: the Ray Serve application generated 8 drives 100.9 seconds after one click.
 * **Structure is preserved**: edge F1 against the source is 0.82 for snow, 0.78 for rain, 0.64 for night and 0.53 for fog, where fog hides distant edges by design.
 * **Automated review is weak evidence**: a vision-language judge labeled most rain clips "overcast". Use human review for realism claims.
-
-![Speedup and efficiency from 1 to 8 GPUs](docs/images/scaling.png)
 
 ## System design on Ray
 
@@ -93,7 +89,7 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 
 ```
 ├── README.ipynb / README.md
-├── 01_prepare_and_generate.ipynb   Ray Data preparation, generation on Ray Serve, scaling
+├── 01_prepare_and_generate.ipynb   Ray Data preparation, generation on Ray Serve
 ├── 02_quality_and_review.ipynb     Ray Data quality pass, color, a failure case
 ├── 03_serve.ipynb                  Ray Serve application and API
 ├── notebook_helpers.py             Loading results, video frames and charts

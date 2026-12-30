@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from offroad_ray.config import DEFAULT_ROOT
 
@@ -87,30 +86,3 @@ def video(path: str | Path, width: int = 640):
     """Embed a short MP4 in the notebook output."""
     from IPython.display import Video
     return Video(str(path), embed=True, width=width, html_attributes="autoplay muted loop playsinline")
-
-
-def scaling_frame() -> pd.DataFrame:
-    """The same 24 requests on 1, 2, 4 and 8 GPUs (guardrails on)."""
-    s = read_json(RESULTS / "scaling.json")
-    df = pd.DataFrame(s["scaling"])
-    med = {p["num_actors"]: p["per_request_child_s_median"] for p in s["points"]}
-    df["median_request_s"] = df["num_actors"].map(med)
-    df = df.rename(columns={"num_actors": "gpus"})
-    return df[["gpus", "wall_s", "speedup_gen", "efficiency_gen", "speedup_e2e", "cold_start_s", "median_request_s"]]
-
-
-def plot_scaling(df: pd.DataFrame):
-    import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(figsize=(5, 3.4))
-    n = df["gpus"]
-    ax.plot(n, n, "--", color="#888", label="ideal")
-    ax.plot(n, df["speedup_gen"], "o-", color="#2b7bd6", label="generation window")
-    ax.plot(n, df["speedup_e2e"], "o-", color="#e8682f", label="end to end (incl. model load)")
-    ax.set_xscale("log", base=2); ax.set_yscale("log", base=2)
-    ax.set_xticks(list(n)); ax.set_xticklabels(list(n)); ax.set_yticks(list(n)); ax.set_yticklabels(list(n))
-    ax.set_xlabel("GPUs (A100)"); ax.set_ylabel("speedup over 1 GPU")
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    ax.legend(frameon=False)
-    plt.tight_layout()
-    plt.show()
