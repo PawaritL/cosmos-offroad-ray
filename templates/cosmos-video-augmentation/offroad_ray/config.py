@@ -125,7 +125,7 @@ class ExperimentConfig(_Strict):
     generation: GenerationConfig
     serve: ServeConfig = ServeConfig()
     max_clips: int | None = None
-    """Cap on prepared clips used for generation (pilot uses a small subset)."""
+    """Cap on prepared clips used for generation."""
 
     @pydantic.model_validator(mode="after")
     def _check(self) -> "ExperimentConfig":

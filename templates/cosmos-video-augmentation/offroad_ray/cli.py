@@ -1,10 +1,10 @@
 """offroad-ray command line interface.
 
     python -m offroad_ray.cli preflight
-    python -m offroad_ray.cli env-check  configs/pilot.yaml
-    python -m offroad_ray.cli fetch      configs/pilot.yaml
-    python -m offroad_ray.cli prepare    configs/pilot.yaml
-    python -m offroad_ray.cli pipeline   configs/pilot.yaml [--max-gpus N] [--namespace NAME]   (prepare + generate + score, streaming)
+    python -m offroad_ray.cli env-check  configs/quickstart.yaml
+    python -m offroad_ray.cli fetch      configs/quickstart.yaml
+    python -m offroad_ray.cli prepare    configs/quickstart.yaml
+    python -m offroad_ray.cli pipeline   configs/quickstart.yaml [--max-gpus N] [--namespace NAME]   (prepare + generate + score, streaming)
 """
 from __future__ import annotations
 

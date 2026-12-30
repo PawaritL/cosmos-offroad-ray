@@ -1,12 +1,12 @@
-# cosmos-offroad-ray runtime image for the B200 cloud (x86_64, host NVIDIA driver >= 580 for CUDA 13).
+# cosmos-offroad-ray runtime image (x86_64, host NVIDIA driver >= 580 for CUDA 13).
 #
 # OS dependencies + orchestration (Ray-side) Python deps only. The Cosmos environments are NOT baked in:
-# they are built once onto the mounted root, exactly as on the A100 cluster, so they survive container restarts:
+# they are built once onto shared storage, so they survive container restarts:
 #   bash environments/build_cosmos_env.sh     -> $OFFROAD_ROOT/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13 (edge + depth)
 #   bash environments/build_cosmos3_env.sh    -> $OFFROAD_ROOT/envs/cosmos3-<diffusers sha12>-cu130-py3.13
 # No model downloads, credentials, ENTRYPOINT or CMD (set HF_TOKEN when downloading the weights).
 #
-#   docker build -t offroad-cosmos:b200 environments/     (no COPY, so it also passes the Anyscale image builder)
+#   docker build -t offroad-cosmos environments/     (no COPY, so it also passes the Anyscale image builder)
 FROM anyscale/ray:2.60.0-py313-cu130
 
 RUN sudo apt-get update && \
@@ -37,6 +37,6 @@ RUN pip install --no-cache-dir \
 RUN python -c "import sys, ray, pandas, pyarrow, cv2, pydantic; \
 assert sys.version_info[:2] == (3, 13); assert ray.__version__ == '2.60.0'; print(sys.version, 'Ray', ray.__version__)"
 RUN ffmpeg -version && ffprobe -version && git lfs version && rsync --version && uv --version
-# B200, like A100, has no NVENC: outputs are encoded on CPU with libx264.
+# A100 and H100 have no NVENC: outputs are encoded on CPU with libx264.
 RUN ffmpeg -hide_banner -loglevel error -f lavfi -i "color=c=black:s=128x128:r=16" \
     -frames:v 2 -c:v libx264 -pix_fmt yuv420p -f null -

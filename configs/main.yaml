@@ -1,4 +1,4 @@
-# Phase D main run: up to 24 clips from 8+ runs x 4 conditions x 3 seeds = 288 requests.
+# Full run: 24 clips from 9 drives x 4 conditions x 3 seeds = 288 videos.
 name: main
 dataset:
   runs:
