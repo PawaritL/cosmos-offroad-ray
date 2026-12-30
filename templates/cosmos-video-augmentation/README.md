@@ -24,28 +24,31 @@ Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://pain
    python scripts/setup_data.py
    ```
 
+   The bundle has no public download address yet. Pass your copy with `--from <folder or URL>`, or set `COSMOS_BUNDLE_URL`.
+
 2. **Open a notebook.** Each one stands alone:
 
    | Notebook | Ray library | What you do | Without GPUs (default) | With GPUs (`USE_GPUS = True`) |
    |---|---|---|---|---|
-   | [01_prepare_and_generate.ipynb](01_prepare_and_generate.ipynb) | Ray Data, Ray Serve | Clip preparation, a streaming pipeline that generates on Ray Serve, scaling from 1 to 8 GPUs | Stored 288-clip run and scaling benchmark | Prepares a drive and generates 2 conditions on 2 GPUs |
+   | [01_prepare_and_generate.ipynb](01_prepare_and_generate.ipynb) | Ray Data, Ray Serve | Clip preparation, a streaming pipeline that generates on Ray Serve, scaling from 1 to 8 GPUs | Stored 288-clip run and scaling benchmark | Prepares 1 clip and generates 2 conditions on up to 2 GPUs |
    | [02_quality_and_review.ipynb](02_quality_and_review.ipynb) | Ray Data | Scores outputs for structure, temporal stability and color; failure cases | Runs live on CPU over the bundled clips | Same |
-   | [03_serve.ipynb](03_serve.ipynb) | Ray Serve | Deploys the interactive application and calls its API | Replay mode: the full application on CPU, preset conditions | Live generation on 8 GPU replicas |
+   | [03_serve.ipynb](03_serve.ipynb) | Ray Serve | Deploys the interactive application and calls its API | Replay mode: the full application on CPU, preset conditions | Live generation on `PAINT_REPLICAS` GPUs |
 
-3. **To generate live**, use the template image (it contains the Cosmos environment), set `HF_TOKEN` after accepting the NVIDIA Open Model License for the Cosmos models on Hugging Face, then:
+3. **To generate live**, use the template image (`Dockerfile`), set `HF_TOKEN` after accepting the NVIDIA Open Model License for the Cosmos models on Hugging Face, then:
 
    ```bash
-   python scripts/setup_data.py --with-weights --with-raw   # about 40 GB of weights and 1.5 GB of footage
+   python scripts/setup_data.py --with-weights --with-raw   # Cosmos environment and weights (about 50 GB), 1.5 GB of footage
    ```
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `USE_GPUS` | `False` | Notebook setting. `True` generates live on GPUs |
-| `COSMOS_SHARED` | `/mnt/user_storage/cosmos-video-augmentation` | Where data, weights and results live; readable by every node |
+| `COSMOS_SHARED` | `/mnt/shared_storage/cosmos-video-augmentation` | Where data, weights and results live; readable by every node. Shared storage is optional, so some Kubernetes clouds do not have it; the default is then under `/mnt/cluster_storage` |
+| `PAINT_REPLICAS` | `8` | GPU replicas of the application. Set it to the number of GPUs you have |
 
 ## Key findings
 
-All results use guardrails on, 8 A100 80 GB GPUs on separate nodes. The batch results were measured with an earlier version of this template that used a fixed pool of Ray Core actors. The Ray Data + Ray Serve pipeline has not been benchmarked yet.
+All results use guardrails on, 8 A100 80 GB GPUs on separate nodes. The batch results come from an earlier version of the pipeline; the current one has not been benchmarked yet.
 
 * **288 clips in 51.5 minutes, every request successful on its first attempt**: 24 clips × 4 conditions × 3 seeds, with no out-of-memory errors or infrastructure failures.
 * **Per-request time stays flat as GPUs are added**: the median request takes 79.79 s on 1 GPU and 80.27 s with 8, for a 6.98x generation speedup (87% efficiency).
@@ -84,6 +87,7 @@ All results use guardrails on, 8 A100 80 GB GPUs on separate nodes. The batch re
 python -m offroad_ray.cli fetch     configs/main.yaml        # 9 drives, 13.4 GB
 python -m offroad_ray.cli pipeline  configs/main.yaml        # prepare, generate and score 288 clips on up to 8 GPUs
 anyscale job submit -f jobs/job.yaml                         # the same run as an Anyscale Job
+python -m offroad_ray.cli prepare   configs/main.yaml        # writes the list of drives the application shows
 anyscale service deploy -f jobs/service.yaml                 # the application as an Anyscale Service
 ```
 
@@ -111,8 +115,9 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 | Symptom | Cause and fix |
 |---|---|
 | `Data not found` in a Setup cell | Run `python scripts/setup_data.py` |
-| `Cosmos environment not READY` | Not on the template image. Use the image, or build the environment with `scripts/build_cosmos_env.sh` |
+| `Cosmos environment not READY` | Run `python scripts/setup_data.py --with-weights`, which builds it on shared storage |
 | Gated repository error while staging weights | Accept the NVIDIA Open Model License on each Cosmos model page and set `HF_TOKEN` |
+| `no prepared catalog` when starting the application on GPUs | Run `fetch` and `prepare` with `configs/main.yaml` (13.4 GB of footage) |
 | Out of memory on the first request | Use 80 GB GPUs: the first request on each GPU peaks at 71 GB |
 | Replay mode rejects a custom prompt | Replay mode only has stored outputs for the preset conditions. Set `USE_GPUS = True` to generate any prompt |
 

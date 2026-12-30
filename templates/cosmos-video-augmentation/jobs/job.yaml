@@ -5,8 +5,6 @@
 name: cosmos-video-augmentation
 containerfile: Dockerfile
 working_dir: .
-env_vars:
-  COSMOS_SHARED: /mnt/user_storage/cosmos-video-augmentation
 compute_config:
   head_node:
     instance_type: n2-standard-8          # AWS: m5.2xlarge

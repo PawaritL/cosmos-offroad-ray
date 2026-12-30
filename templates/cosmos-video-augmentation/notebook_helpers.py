@@ -106,48 +106,27 @@ def stage_table(manifest: pd.DataFrame) -> pd.DataFrame:
 
 
 def scaling_frame() -> pd.DataFrame:
-    """1, 2, 4 and 8 actors on the same 24 requests (guardrails on)."""
+    """The same 24 requests on 1, 2, 4 and 8 GPUs (guardrails on)."""
     s = read_json(RESULTS / "benchmark" / "scaling.json")
     df = pd.DataFrame(s["scaling"])
     med = {p["num_actors"]: p["per_request_child_s_median"] for p in s["points"]}
     df["median_request_s"] = df["num_actors"].map(med)
-    return df[["num_actors", "wall_s", "speedup_gen", "efficiency_gen", "speedup_e2e", "cold_start_s", "median_request_s"]]
+    df = df.rename(columns={"num_actors": "gpus"})
+    return df[["gpus", "wall_s", "speedup_gen", "efficiency_gen", "speedup_e2e", "cold_start_s", "median_request_s"]]
 
 
 def plot_scaling(df: pd.DataFrame):
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(5, 3.4))
-    n = df["num_actors"]
+    n = df["gpus"]
     ax.plot(n, n, "--", color="#888", label="ideal")
     ax.plot(n, df["speedup_gen"], "o-", color="#2b7bd6", label="generation window")
     ax.plot(n, df["speedup_e2e"], "o-", color="#e8682f", label="end to end (incl. model load)")
     ax.set_xscale("log", base=2); ax.set_yscale("log", base=2)
     ax.set_xticks(list(n)); ax.set_xticklabels(list(n)); ax.set_yticks(list(n)); ax.set_yticklabels(list(n))
-    ax.set_xlabel("actors (one A100 each)"); ax.set_ylabel("speedup over 1 actor")
+    ax.set_xlabel("GPUs (A100)"); ax.set_ylabel("speedup over 1 GPU")
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.legend(frameon=False)
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_timeline(points: str = "a8"):
-    """Each actor loads the model once, then generates back to back."""
-    import matplotlib.pyplot as plt
-    ns = RESULTS / "benchmark" / points
-    m = read_jsonl(ns / "manifest.jsonl")
-    t0 = read_json(ns / "pool_summary.json")["t0"]
-    fig, ax = plt.subplots(figsize=(10, 0.45 * m["actor_index"].nunique() + 1.2))
-    for _, r in m.iterrows():
-        ax.barh(r["actor_index"], r["t_end"] - r["t_dispatch"], left=r["t_dispatch"] - t0, color="#2b7bd6", edgecolor="white")
-    for a, g in m.groupby("actor_index"):
-        ax.barh(a, g["t_dispatch"].min() - t0, left=0, color="#c4c3b8", edgecolor="white")
-    ax.set_yticks(sorted(m["actor_index"].unique()))
-    ax.set_yticklabels([f"actor {i}" for i in sorted(m["actor_index"].unique())])
-    ax.invert_yaxis()
-    ax.set_xlabel("seconds since the pool started (grey: model load, blue: one request each)")
-    ax.set_title(f"{m['actor_index'].nunique()} actors, {len(m)} requests")
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
     plt.tight_layout()
     plt.show()

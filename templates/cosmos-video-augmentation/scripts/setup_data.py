@@ -1,11 +1,11 @@
 """One-time setup: download the data bundle, and optionally model weights and raw footage.
 
   python scripts/setup_data.py                     # data bundle, about 350 MB (enough for every notebook on CPU)
-  python scripts/setup_data.py --with-weights      # + Cosmos Transfer 2.5 and guardrail weights, about 40 GB (needs HF_TOKEN)
+  python scripts/setup_data.py --with-weights      # + the Cosmos environment and model weights, about 50 GB (needs HF_TOKEN)
   python scripts/setup_data.py --with-raw          # + TartanDrive 2.0 camera archive for the quickstart drive, about 1.5 GB
 
-Everything goes under $COSMOS_SHARED (default /mnt/user_storage/cosmos-video-augmentation),
-which every node of a Workspace or Job can read. The script skips anything already present.
+Everything goes under $COSMOS_SHARED (default /mnt/shared_storage/cosmos-video-augmentation,
+or /mnt/cluster_storage/... if there is no shared storage), which every node can read. The script skips anything already present.
 """
 from __future__ import annotations
 
@@ -56,12 +56,14 @@ def get_bundle(root: Path, src: str | None) -> None:
 
 
 def get_weights(root: Path) -> None:
-    """Stage the pinned checkpoints into $COSMOS_SHARED/hf_home with the Cosmos interpreter."""
+    """Build the Cosmos environment, then use it to stage the pinned checkpoints into $COSMOS_SHARED/hf_home."""
     from offroad_ray.inference.requests import engine_settings
     if not os.environ.get("HF_TOKEN"):
         sys.exit("Set HF_TOKEN and accept the NVIDIA Open Model License for nvidia/Cosmos-Transfer2.5-2B, "
                  "nvidia/Cosmos-Predict2.5-2B, nvidia/Cosmos-Guardrail1 and nvidia/Cosmos-Reason1-7B on Hugging Face.")
     cfg = load_config(HERE / "configs" / "quickstart.yaml")
+    env_root = os.environ.get("COSMOS_ENV_ROOT", str(root))
+    subprocess.run(["bash", str(HERE / "scripts" / "build_cosmos_env.sh")], env={**os.environ, "OFFROAD_ROOT": env_root}, check=True)
     s = engine_settings(cfg, str(root / "runs" / "_setup"), hf_offline=False)
     env = {**os.environ, "HF_HOME": str(cfg.paths.hf_home), "HF_HUB_ENABLE_HF_TRANSFER": "1"}
     out = root / "weights_manifest.json"
@@ -82,7 +84,10 @@ def main() -> None:
     ap.add_argument("--raw-config", default="configs/quickstart.yaml")
     a = ap.parse_args()
     root = Path(DEFAULT_ROOT)
-    get_bundle(root, a.src)
+    if have_bundle(root) or a.src or "REPLACE-WITH" not in BUNDLE_URL or not (a.with_weights or a.with_raw):
+        get_bundle(root, a.src)
+    else:
+        print("bundle: skipped, no location configured (the notebooks need it; the pipeline and the application on GPUs do not)")
     if a.with_weights:
         get_weights(root)
     if a.with_raw:

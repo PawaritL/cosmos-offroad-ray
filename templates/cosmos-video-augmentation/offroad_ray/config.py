@@ -13,8 +13,10 @@ from typing import Literal
 import pydantic
 import yaml
 
-# Shared storage that every node of a Workspace or Job can read. Override with COSMOS_SHARED.
-DEFAULT_ROOT = os.environ.get("COSMOS_SHARED", "/mnt/user_storage/cosmos-video-augmentation")
+# Shared storage that every node can read. /mnt/shared_storage is optional on Anyscale, so some
+# Kubernetes clouds do not have it. Fall back to /mnt/cluster_storage there. COSMOS_SHARED overrides both.
+STORAGE = "/mnt/shared_storage" if os.path.isdir("/mnt/shared_storage") else "/mnt/cluster_storage"
+DEFAULT_ROOT = os.environ.get("COSMOS_SHARED", f"{STORAGE}/cosmos-video-augmentation")
 
 
 class _Strict(pydantic.BaseModel):

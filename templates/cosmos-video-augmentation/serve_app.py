@@ -1,7 +1,7 @@
 """Entry point for ``serve run serve_app:app`` and for the Anyscale Service in jobs/service.yaml.
 
-USE_GPUS=1 runs Cosmos Transfer 2.5 live on GPU replicas (needs the template image, the
-model weights and prepared clips). Unset, the same application runs on CPU in replay mode.
+USE_GPUS=1 runs Cosmos Transfer 2.5 live on GPU replicas (needs the Cosmos
+environment, the model weights and prepared clips). Unset, the same application runs on CPU in replay mode.
 """
 import os
 

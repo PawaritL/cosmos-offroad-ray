@@ -1,17 +1,21 @@
-# Template image: Ray plus the isolated NVIDIA Cosmos Transfer 2.5 environment.
-# Ray and the notebooks use the base Python; Cosmos runs in /opt/cosmos as a subprocess of each GPU replica.
-ARG BASE_IMAGE=anyscale/ray:2.60.0-py313-cu130
-FROM ${BASE_IMAGE}
+# Template image: Ray plus the packages the pipeline, notebooks and application use.
+# The Cosmos environment and the model weights are not in the image. scripts/setup_data.py --with-weights
+# puts both on shared storage, where every node can read them.
+FROM anyscale/ray:2.60.0-py313-cu130
 
-COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt "uv==0.9.5"
+RUN sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg git git-lfs
 
-# Cosmos Transfer 2.5 v1.5.4 (commit 45c6f0fb), locked dependencies, CUDA 13.0 wheels.
-COPY scripts/build_cosmos_env.sh /tmp/build_cosmos_env.sh
-RUN sudo mkdir -p /opt/cosmos && sudo chown -R "$(id -u):$(id -g)" /opt/cosmos && \
-    OFFROAD_ROOT=/opt/cosmos UV_CACHE_DIR=/tmp/uv-cache bash /tmp/build_cosmos_env.sh && \
-    rm -rf /tmp/uv-cache
+# Same pins as requirements.txt. They are repeated here because the Anyscale image builder does not allow COPY.
+RUN pip install --no-cache-dir \
+        numpy==2.2.6 \
+        opencv-python-headless==4.12.0.88 \
+        pandas==2.3.3 \
+        pyarrow==23.0.1 \
+        pydantic==2.12.3 \
+        pyyaml==6.0.3 \
+        pillow==11.3.0 \
+        matplotlib==3.10.8 \
+        requests==2.32.5 \
+        boto3==1.29.7
 
-ENV COSMOS_ENV_ROOT=/opt/cosmos \
-    OFFROAD_IMAGE_DEPS=1 \
-    COSMOS_SHARED=/mnt/user_storage/cosmos-video-augmentation
+ENV OFFROAD_IMAGE_DEPS=1

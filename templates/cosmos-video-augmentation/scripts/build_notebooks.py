@@ -41,7 +41,7 @@ With `USE_GPUS = False` (the default) every cell runs on CPU and reads stored re
 SETUP,
 '''md:## 1. Ray Data and Ray Serve in brief
 
-**Ray Data** streams rows through a chain of steps spread over the cluster's CPUs. **Ray Serve** keeps a model loaded in long-lived **replicas**, sends them requests and changes their number as GPUs come and go. This template uses both, because loading Cosmos Transfer 2.5 takes about a minute and should happen once per GPU, not once per clip.''',
+**Ray Data** streams rows through a chain of steps spread over the cluster's CPUs. **Ray Serve** keeps a model loaded in long-lived **replicas**, sends them requests and changes their number as GPUs come and go. This template uses both, because loading Cosmos Transfer 2.5 takes one to two minutes and should happen once per GPU, not once per clip.''',
 '''import ray
 from offroad_ray.ray_env import init_ray
 
@@ -99,7 +99,7 @@ The full code is in [offroad_ray/pipeline.py](offroad_ray/pipeline.py). With `US
         display(pd.DataFrame(list(outputs)))''',
 '''md:### Results of the full run
 
-The stored results below come from the original 288-clip study. They were measured with an earlier version of this template that used a fixed pool of Ray Core actors. The Ray Data + Ray Serve pipeline has not been benchmarked yet.''',
+The stored results below, and the scaling numbers in section 4, come from the original study, which ran an earlier version of the pipeline. The Ray Data + Ray Serve version has not been benchmarked yet.''',
 '''manifest = nh.read_jsonl(nh.RESULTS / "main" / "manifest.jsonl")   # 24 clips x 4 conditions x 3 seeds
 summary = nh.read_json(nh.RESULTS / "main" / "pool_summary.json")
 
@@ -115,13 +115,12 @@ nh.show_strip([nh.MEDIA / sid / "src.mp4", nh.MEDIA / sid / "autumn.mp4", nh.MED
               ["real", "autumn", "night rain"])''',
 '''md:## 4. Scaling from 1 to 8 GPUs
 
-The same 24 requests ran on 1, 2, 4 and 8 GPUs, with one actor per GPU. These numbers were measured with an earlier version of this template that used a fixed pool of Ray Core actors. The Ray Data + Ray Serve pipeline has not been benchmarked yet.
+The same 24 requests ran on 1, 2, 4 and 8 GPUs.
 
-The median request time stays flat, so actors do not slow each other down. End-to-end speedup is lower because every actor first loads the model (about 106 seconds), which only 3 requests per actor amortize in the 8-actor case.''',
+The median request time stays flat, so GPUs do not slow each other down. End-to-end speedup is lower because every GPU first loads the model (about 106 seconds), and with 8 GPUs each one then serves only 3 requests.''',
 '''scaling = nh.scaling_frame()
 scaling''',
 '''nh.plot_scaling(scaling)''',
-'''nh.plot_timeline("a8")''',
 '''md:## Next
 
 * [02_quality_and_review.ipynb](02_quality_and_review.ipynb) scores the outputs with a Ray Data pass on CPU.
@@ -212,7 +211,9 @@ This notebook deploys the interactive application: pick a real drive, choose a c
 * **`PaintAPI`**: a FastAPI front end on CPU. It serves the page and a job API: `POST /api/paint` returns job IDs at once and the browser polls for progress.
 * **Scene affinity**: scene IDs are passed as multiplexed model IDs, so Serve sends repeat requests for a drive to a replica that has already encoded it.
 
-With `USE_GPUS = False` the application runs in **replay mode**: a CPU `ReplayPainter` returns stored guardrails-on outputs for the preset conditions, so you can try the whole application, including routing and the UI, without GPUs.''',
+With `USE_GPUS = False` the application runs in **replay mode**: a CPU `ReplayPainter` returns stored guardrails-on outputs for the preset conditions, so you can try the whole application, including routing and the UI, without GPUs.
+
+With `USE_GPUS = True` it shows every clip prepared from `configs/main.yaml`, so run `fetch` and `prepare` with that config first (13.4 GB of footage), and set `PAINT_REPLICAS` to the number of GPUs you have (default 8).''',
 SETUP,
 '''md:```python
 @serve.deployment(max_ongoing_requests=1, ray_actor_options={"num_gpus": 1, "num_cpus": 4})
@@ -240,11 +241,11 @@ logging.getLogger("ray.serve").setLevel(logging.WARNING)
 ROUTE = os.environ.get("PAINT_ROUTE", "/")
 APP_NAME = os.environ.get("PAINT_APP", "paint")
 init_ray(log_to_driver=False)   # keep replica request logs out of the notebook
-serve.run(build_app(use_gpus=USE_GPUS, replicas=8 if USE_GPUS else 4), name=APP_NAME, route_prefix=ROUTE)
+serve.run(build_app(use_gpus=USE_GPUS, replicas=int(os.environ.get("PAINT_REPLICAS", "8"))), name=APP_NAME, route_prefix=ROUTE)
 print(serve.status().applications[APP_NAME].status)''',
 '''md:## Call the API
 
-Send one preset condition to three drives, then poll the jobs until they finish. In GPU mode each clip takes about 80 seconds and all three run in parallel; in replay mode they return after a few seconds.''',
+Send one preset condition to three drives, then poll the jobs until they finish. In GPU mode each clip takes about 80 seconds on an A100, one per GPU at a time; in replay mode they return after a few seconds.''',
 '''import time, requests
 
 BASE = "http://localhost:8000" + ROUTE.rstrip("/")
@@ -279,7 +280,7 @@ anyscale service deploy -f jobs/service.yaml     # prints a URL to share
 anyscale service terminate -n cosmos-video-augmentation
 ```
 
-The Service runs on its own cluster, with 8 A100 replicas in GPU mode. It keeps its GPUs until you terminate it. Anyone with the URL can submit generation requests, so keep the guardrails on and share the URL only with your audience.''',
+The Service runs on its own cluster with 8 A100 GPUs, and needs the same prepared clips and weights in shared storage. It keeps its GPUs until you terminate it. Anyone with the URL can submit generation requests, so keep the guardrails on and share the URL only with your audience.''',
 '''md:## Clean up''',
 '''serve.delete(APP_NAME)
 print("application deleted")''',

@@ -41,8 +41,7 @@ def build_requests(cfg, clip: dict, ns_dir: str) -> list[dict]:
 
 def engine_settings(cfg, ns_dir: str, *, hf_offline: bool) -> dict:
     """Where Cosmos is installed and how to start it."""
-    # The template image builds Cosmos under /opt/cosmos; otherwise it lives on shared storage.
-    cosmos_root = Path(os.environ.get("COSMOS_ENV_ROOT", "/opt/cosmos" if Path("/opt/cosmos/envs").exists() else cfg.paths.root))
+    cosmos_root = Path(os.environ.get("COSMOS_ENV_ROOT", cfg.paths.root))   # built by scripts/build_cosmos_env.sh
     env_dir = cosmos_root / "envs" / os.environ.get(
         "OFFROAD_COSMOS_ENV_ID", "ct25-v1.5.4-45c6f0fb-cu130-py3.13")
     ready = env_dir / "READY.json"

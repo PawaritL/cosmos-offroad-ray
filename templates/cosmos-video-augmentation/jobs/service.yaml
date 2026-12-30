@@ -1,4 +1,5 @@
 # Anyscale Service: the interactive application on 8 GPU replicas.
+# First run fetch and prepare with configs/main.yaml: the application shows those clips.
 #   anyscale service deploy -f jobs/service.yaml
 #   anyscale service terminate -n cosmos-video-augmentation
 # Anyone with the URL can submit generation requests. Keep guardrails on and terminate after use.
@@ -21,4 +22,3 @@ applications:
         USE_GPUS: "1"
         PAINT_REPLICAS: "8"
         COSMOS_GUARDRAILS: "1"
-        COSMOS_SHARED: /mnt/user_storage/cosmos-video-augmentation

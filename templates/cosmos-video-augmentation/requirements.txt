@@ -1,5 +1,5 @@
 # Orchestration-side dependencies (the Ray environment). Cosmos Transfer 2.5 runs in its own
-# environment, built by scripts/build_cosmos_env.sh (see Dockerfile).
+# environment, built by scripts/build_cosmos_env.sh. Keep the pins in Dockerfile the same.
 numpy==2.2.6
 opencv-python-headless==4.12.0.88
 pandas==2.3.3

@@ -1,6 +1,6 @@
 """Connect to the existing Ray cluster with a reproducible runtime environment.
 
-Ray tasks and actors run in the Anyscale Python (Ray 2.60.0, Python 3.13) plus
+Ray Data and Ray Serve run in the Anyscale Python (Ray 2.60.0, Python 3.13) plus
 a pinned pip layer derived from pyproject.toml. Cosmos itself never enters this
 environment; it runs in a separate interpreter launched as a subprocess.
 """

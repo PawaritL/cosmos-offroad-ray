@@ -1,5 +1,5 @@
 """Maintainers only: build the template's data bundle from the original study's runs
-(made with the earlier Ray Core version, so in its file layout).
+(made with an earlier version of the pipeline, so in its file layout).
 
 The bundle is what ``scripts/setup_data.py`` downloads. It holds everything the notebooks
 show without GPUs:

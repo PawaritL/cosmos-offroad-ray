@@ -16,7 +16,7 @@ Video generation for physical AI with Ray and NVIDIA Cosmos Transfer 2.5
 |:---:|:---:|:---:|:---:|
 | clips succeeded on the first attempt | full run on 8 A100s | generation speedup, 8 GPUs vs 1 | 8 drives in the live Ray Serve app |
 
-<sub>Batch results measured with an earlier version that used Ray Core actors; the pipeline in this branch has not been benchmarked yet.</sub>
+<sub>Batch results come from an earlier version of the pipeline. The current one runs end to end but has not been benchmarked yet.</sub>
 
 ## Keep the drive, change the world
 
@@ -76,8 +76,7 @@ light, weather, season and surface.
 
 ### 288 new clips in under an hour
 
-These results were measured with an earlier version of the pipeline that ran a fixed pool of Ray Core actors. The Ray Data + Ray Serve
-pipeline in this branch has not been benchmarked yet.
+These results come from an earlier version of the pipeline. The current Ray Data + Ray Serve version has not been benchmarked yet.
 
 | GPU workers (1x A100 each) | Wall time | Generation speedup | Median per request |
 |---:|---:|---:|---:|
@@ -87,8 +86,8 @@ pipeline in this branch has not been benchmarked yet.
 | 8 | 398.39 s | 6.98x | 80.27 s |
 
 Denoising (4 steps, distilled edge model) is 79% of each 80 s request, so throughput scales with the number of GPUs.
-All reported results use the Cosmos guardrails (text and video). Full numbers:
-[`results/report/index.html`](results/report/index.html).
+All reported results use the Cosmos guardrails (text and video). Full report from
+that earlier version: [`results/report/index.html`](results/report/index.html).
 
 ## RC car study: same drive, 9 new places
 
@@ -149,10 +148,13 @@ Not measured yet: the distilled edge model on H100, multi-GPU scaling on H100, a
 ## Getting started
 
 These steps run the trail study. For the RC car study, see [`rc_car/README.md`](rc_car/README.md). To explore without GPUs, open the
-[interactive replay](https://paint-the-trail.pages.dev/replay/) or the [Anyscale template](templates/cosmos-video-augmentation).
+[interactive replay](https://paint-the-trail.pages.dev/replay/).
 
-**Requirements:** a Ray 2.60 cluster with NVIDIA GPUs with 80 GB of memory (tested on A100 for the trail study and H100 for the RC car study), shared storage at
-`/mnt/shared_storage` (optional on Anyscale, so some Kubernetes clouds do not have it; the code then uses `/mnt/cluster_storage`. Set `OFFROAD_ROOT` to use another path), a Hugging Face account with access to `nvidia/Cosmos-Transfer2.5-2B` and `nvidia/Cosmos-Guardrail1`.
+**Requirements**
+
+- A Ray 2.60 cluster with 80 GB NVIDIA GPUs (tested on A100 and H100).
+- Shared storage at `/mnt/shared_storage`. It is optional on Anyscale, so some Kubernetes clouds do not have it; the code then uses `/mnt/cluster_storage`. Set `OFFROAD_ROOT` to use another path.
+- A Hugging Face account with access to `nvidia/Cosmos-Transfer2.5-2B`, `nvidia/Cosmos-Predict2.5-2B` and `nvidia/Cosmos-Guardrail1`.
 
 ```bash
 # 1. Container image and environments
@@ -186,7 +188,7 @@ export HF_TOKEN=hf_...                                 # used only to download t
 
 Conditions live in `configs/conditions*.yaml` (prompts per condition); `configs/conditions_v3.yaml` has the ten
 extended ones (dust, golden hour glare, blue hour, blizzard, wildfire smoke, autumn, flooded mud, frost, night rain, drought).
-For a guided version with notebooks and a GPU-free replay, see [`templates/cosmos-video-augmentation`](templates/cosmos-video-augmentation).
+For a guided version with notebooks, see [`templates/cosmos-video-augmentation`](templates/cosmos-video-augmentation).
 
 ## Repository layout
 
@@ -202,7 +204,7 @@ src/offroad_ray/
   quality/     metrics, VLM judge
   reporting/   montages, HTML report, GPU usage
   serve/       Ray Serve app + UI
-templates/     Anyscale template version (notebooks, Serve app, CPU replay)
+templates/     Anyscale template version (notebooks, Serve app)
 docs/          README media
 ```
 
