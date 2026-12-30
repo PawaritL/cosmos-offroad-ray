@@ -29,6 +29,8 @@ APP = "cosmos"
 # Videos waiting on Ray Serve at once. Keep it well above the number of GPUs, so that every GPU always
 # has a next video and Serve sees enough demand to scale up. Higher adds no speed, only idle threads.
 MAX_WAITING = 500
+# Tries per video when its GPU node is lost, e.g. preempted by a higher-priority workload.
+MAX_ATTEMPTS = 5
 
 
 # ---------------------------------------------------------------- Ray Serve
@@ -67,7 +69,7 @@ class GenerateOnServe:
 
     async def __call__(self, video: dict) -> dict:
         request = build_request(self.cfg, video, self.out_dir)
-        for _ in range(5):
+        for _ in range(MAX_ATTEMPTS):
             try:
                 result = await self.cosmos.generate.remote(request)
             except RayActorError:
@@ -75,7 +77,7 @@ class GenerateOnServe:
             if result["status"] == "generation_failure":
                 raise RuntimeError(f"{video['video_id']}: {result['error']}")  # not checkpointed, so a rerun retries it
             return {**video, "generation_status": result["status"], "output_path": result.get("output_path") or ""}
-        raise RuntimeError(f"{video['video_id']}: lost 5 replicas in a row")
+        raise RuntimeError(f"{video['video_id']}: lost {MAX_ATTEMPTS} replicas in a row")
 
 
 def score(video: dict) -> dict:
@@ -107,6 +109,10 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
     ctx.max_errored_blocks = len(clips) // 10  # skip a few bad clips or videos; the next run retries them
 
     this_node = {"ray.io/node-id": ray.get_runtime_context().get_node_id()}
+
+    if APP in serve.status().applications:  # left over from a run that was killed
+        with suppress(TimeoutError):
+            serve.delete(APP)
 
     try:
         serve.run(

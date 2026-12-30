@@ -37,6 +37,7 @@ class FakeServe:
 
     def run(self, *args, **kwargs): self.note("deploy")
     def delete(self, name): self.note("delete")
+    def status(self): return MagicMock(applications={})
     def get_app_handle(self, name): return self
 
     def note(self, what):
