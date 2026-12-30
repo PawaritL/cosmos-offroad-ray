@@ -103,7 +103,7 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 ├── configs/                        Experiment and prompt configuration
 ├── jobs/                           Anyscale Job and Service definitions
 ├── scripts/                        Data setup, Cosmos environment build, maintainer tools
-├── tests/test_template.py          Checks the bundled results against the published figures
+├── tests/test_template.py          CPU checks of the data bundle, configs and replay mode
 └── Dockerfile, requirements.txt
 ```
 
