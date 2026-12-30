@@ -5,7 +5,7 @@
 name: cosmos-video-augmentation
 containerfile: Dockerfile
 working_dir: .
-compute_config:
+compute_config:                           # on Kubernetes, use the head_node and worker_nodes from compute_config.yaml
   head_node:
     instance_type: n2-standard-8          # AWS: m5.2xlarge
   worker_nodes:
