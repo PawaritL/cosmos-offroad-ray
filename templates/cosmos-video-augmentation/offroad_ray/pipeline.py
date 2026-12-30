@@ -9,6 +9,7 @@ replicas, so the job keeps going when GPUs are taken away and grows when they re
 """
 import asyncio
 import os
+import shutil
 from contextlib import suppress
 from itertools import product
 from pathlib import Path
@@ -137,6 +138,7 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
     finally:
         with suppress(TimeoutError):  # a replica that is still loading takes longer to stop
             serve.delete(APP)  # release the GPUs
+        shutil.rmtree(out / ".attempts", ignore_errors=True)  # unfinished videos
 
     done = len(pd.read_parquet(out / "results", columns=["video_id"]))
     print(f"{done} of {len(videos)} videos finished -> {out / 'results'}")

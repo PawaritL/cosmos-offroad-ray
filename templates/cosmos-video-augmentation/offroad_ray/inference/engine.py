@@ -187,7 +187,7 @@ class CosmosEngine:
                     final = Path(req["ns_dir"]) / "outputs" / req["request_id"]
                     final.parent.mkdir(parents=True, exist_ok=True)
                     if final.exists():
-                        shutil.move(str(final), str(final) + f".superseded.{int(time.time())}")
+                        shutil.rmtree(final)  # an earlier attempt that finished but was not recorded
                     os.replace(attempt_dir, final)
                     rec.update(status="generated_unreviewed", output_dir=str(final),
                                output_path=str(final / out.name),
