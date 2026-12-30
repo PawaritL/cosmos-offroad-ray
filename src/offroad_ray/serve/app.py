@@ -10,10 +10,7 @@ Two deployments:
   router queues work across Painter replicas, so a multi-scene request fans out to
   all GPUs at once.
 
-Demo only: guardrails are configurable and OFF by default for this namespace, which
-is never evaluated or reported as a result. GPU time is booked in
-``runs/serve_demo/<session>/pool_summary.json`` (heartbeat) so ``offroad_ray.cli budget``
-counts it, and the API refuses new work once the GPU-phase or attempt limit is reached.
+Guardrails are off unless the launcher is given ``--guardrails``.
 """
 from __future__ import annotations
 
@@ -107,46 +104,6 @@ class PaintAPI:
         self.jobs: dict[str, dict] = {}
         self.durations: list[float] = []
         self.t0 = meta["t0"]
-        self.attempts = 0
-        self.blocked_reason: str | None = None
-        self._hb = asyncio.get_event_loop().create_task(self._heartbeat())
-
-    # -- budget + heartbeat -------------------------------------------------
-    async def _heartbeat(self) -> None:
-        while True:
-            try:
-                self._write_pool_summary()
-                await asyncio.to_thread(self._check_budget)
-            except Exception as e:  # never kill the API over bookkeeping
-                print("heartbeat error", repr(e))
-            await asyncio.sleep(30)
-
-    def _write_pool_summary(self) -> None:
-        counts: dict[str, int] = {}
-        for j in self.jobs.values():
-            counts[j["status"]] = counts.get(j["status"], 0) + 1
-        t1 = time.time()
-        from offroad_ray.storage import atomic_write_json
-        atomic_write_json(self.ns / "pool_summary.json", {
-            "num_actors": self.meta["replicas"], "wall_s": round(t1 - self.t0, 2), "t0": self.t0, "t1": t1,
-            "settings": {"guardrails": self.meta["guardrails"]}, "status_counts": counts,
-            "kind": "serve_demo", "meta": self.meta})
-
-    def _check_budget(self) -> None:
-        from offroad_ray.reporting.budget import budget_status
-        b = budget_status(ROOT)
-        g = b["gpu_phase_wall_time_h"]
-        # Limits come from the launcher (meta): replicas can import an older offroad_ray copy that
-        # the Serve controller's job shipped earlier, so its hard-coded limits may be stale.
-        lim_h = self.meta.get("gpu_limit_h", g["limit"])
-        a = {**b["generation_attempts"], "limit": self.meta.get("attempt_limit", b["generation_attempts"]["limit"])}
-        if g["used"] >= lim_h:
-            self.blocked_reason = f"GPU-phase limit reached ({g['used']:.2f} of {lim_h} h)"
-        elif a["used"] >= a["limit"]:
-            self.blocked_reason = f"attempt limit reached ({a['used']} of {a['limit']})"
-        else:
-            self.blocked_reason = None
-        self.budget = {"gpu_h": g["used"], "gpu_limit_h": lim_h, "attempts": a["used"], "attempt_limit": a["limit"]}
 
     # -- routes ---------------------------------------------------------------
     @api.get("/", response_class=HTMLResponse)
@@ -198,10 +155,7 @@ class PaintAPI:
             cached = self.gallery / "outputs" / rid / "output.mp4"
             if cached.exists():
                 job.update(status="done", cached=True, t_end=time.time(), seconds=0.0)
-            elif self.blocked_reason:
-                job.update(status="refused", error=self.blocked_reason)
             else:
-                self.attempts += 1
                 asyncio.get_event_loop().create_task(self._run(job, scene))
             self.jobs[jid] = job
             out.append(self._public(job))
@@ -226,8 +180,7 @@ class PaintAPI:
         active = [j for j in self.jobs.values() if j["status"] in ("queued", "running")]
         return {"replicas": self.meta["replicas"], "active": len(active),
                 "done": sum(j["status"] == "done" for j in self.jobs.values()),
-                "median_s": self._median(), "blocked": self.blocked_reason,
-                "budget": getattr(self, "budget", None), "uptime_s": round(time.time() - self.t0, 1)}
+                "median_s": self._median(), "blocked": None, "uptime_s": round(time.time() - self.t0, 1)}
 
     # -- internals ------------------------------------------------------------
     def _scene(self, sid: str) -> dict:
@@ -270,10 +223,6 @@ class PaintAPI:
                                 "preset_edge_threshold": "medium"}},
             "expect": scene["expect"],
         }
-        atomic_write_json(Path(ROOT) / "runs" / "_attempt_ledger" /
-                          f"{int(time.time()*1000)}_{job['request_id']}_serve.json",
-                          {"ns": str(self.ns), "request_id": job["request_id"], "attempt": 0,
-                           "status": "submitted", "t": time.time()})
         try:
             resp = self.painter.options(multiplexed_model_id=job["scene_id"]).paint.remote(req)
             # The router holds the request until a replica is free; mark running once assigned.

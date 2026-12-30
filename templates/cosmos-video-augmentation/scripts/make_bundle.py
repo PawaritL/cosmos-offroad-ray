@@ -57,7 +57,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", required=True, help="the runs/ directory of the original study")
     ap.add_argument("--media", required=True, help="folder with v/<scene>/*.mp4 and index.json (replay export)")
-    ap.add_argument("--results", required=True, help="the study's results/ folder (benchmark, dataset, report)")
+    ap.add_argument("--results", required=True, help="the study's results/ folder (benchmark, dataset)")
     ap.add_argument("--serve-session", default=None, help="a guardrails-on Serve session folder, for its timings")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -101,9 +101,8 @@ def main() -> None:
     copy_json(Path(a.results) / "benchmark" / "scaling.json", res / "benchmark" / "scaling.json", root)
     for j in ("main", "v3", "sweep"):
         copy_json(runs / "judge" / j / "summary.json", res / "judge" / j / "summary.json", root)
-    copy_json(Path(a.results) / "report" / "saturation_check.json", res / "main" / "quality" / "saturation_check.json", root)
-    for f in ("fetch_main.json", "prepare_main.json", "prepare_conditions_v3a.json", "prepare_realism_b.json"):
-        copy_json(Path(a.results) / "dataset" / f, res / "dataset" / f, root)
+    copy_json(Path(a.results) / "saturation_check.json", res / "main" / "quality" / "saturation_check.json", root)
+    copy_json(Path(a.results) / "dataset" / "prepare_main.json", res / "dataset" / "prepare_main.json", root)
     shutil.copy(Path(a.results) / "dataset" / "contact_sheet.jpg", res / "dataset" / "contact_sheet.jpg")
     if a.serve_session:
         s = Path(a.serve_session)

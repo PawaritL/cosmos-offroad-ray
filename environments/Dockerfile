@@ -31,9 +31,6 @@ RUN pip install --no-cache-dir \
         pyarrow==23.0.1 \
         pydantic==2.12.3 \
         pyyaml==6.0.3 \
-        pillow==11.3.0 \
-        jinja2==3.1.6 \
-        matplotlib==3.10.8 \
         pytest==8.4.2
 
 # Build-time checks (no GPU needed).

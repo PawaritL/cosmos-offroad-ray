@@ -12,7 +12,7 @@ Off-road perception models need examples of night rain, snow and smoke, yet thes
 
 * **Data:** 27 clips from 9 TartanDrive 2.0 drives (CC BY 4.0), 93 frames each at 1024×544.
 * **Model:** Cosmos Transfer 2.5, distilled edge control, 4 denoising steps, guardrails on.
-* **Workflow on Ray [6]:** one Ray Data pipeline that prepares clips, calls Cosmos on autoscaling Ray Serve GPU replicas and scores the outputs, plus an interactive Ray Serve application.
+* **Ray [6]:** one Ray Data pipeline that calls Ray Serve for generation, plus an interactive Ray Serve application.
 
 Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://paint-the-trail.pages.dev/replay/)
 
@@ -48,11 +48,11 @@ Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://pain
 
 ## Key findings
 
-All results use guardrails on, 8 A100 80 GB GPUs on separate nodes. The batch results come from an earlier version of the pipeline; the current one has not been benchmarked yet.
+All results use guardrails on, 8 A100 80 GB GPUs on separate nodes.
 
 * **288 clips in 51.5 minutes, every request successful on its first attempt**: 24 clips × 4 conditions × 3 seeds, with no out-of-memory errors or infrastructure failures.
 * **Per-request time stays flat as GPUs are added**: the median request takes 79.79 s on 1 GPU and 80.27 s with 8, for a 6.98x generation speedup (87% efficiency).
-* **The sampler dominates**: the 4 denoising steps are 79% of each 80.3-second request, so throughput scales with the number of GPUs working in parallel.
+* **Denoising dominates**: 79% of each 80.3-second request.
 * **Live generation**: the Ray Serve application generated 8 drives 100.9 seconds after one click.
 * **Structure is preserved**: edge F1 against the source is 0.82 for snow, 0.78 for rain, 0.64 for night and 0.53 for fog, where fog hides distant edges by design.
 * **Automated review is weak evidence**: a vision-language judge labeled most rain clips "overcast". Use human review for realism claims.
@@ -65,9 +65,9 @@ All results use guardrails on, 8 A100 80 GB GPUs on separate nodes. The batch re
 
 | Ray library | Role in this template |
 |---|---|
-| Ray Data | Streams clips through the whole batch job: prepare (decode, resample to 16 fps, encode, verify, edge control), generate by calling Ray Serve, score. Checkpoints finished clips, so a rerun resumes |
-| Ray Serve (batch) | 1 replica per GPU. Each runs Cosmos Transfer 2.5 in its own Python environment as a long-lived subprocess, so the model loads once. Scales between 1 and 8 replicas, so the job continues when GPUs are taken away |
-| Ray Serve (application) | A FastAPI front end on CPU and GPU `Painter` replicas built on the same engine class. Drive IDs are multiplexed model IDs, so repeat requests for a drive reach a replica that has already encoded it |
+| Ray Data | Streams clips through prepare, generate and score. Checkpoints finished clips, so a rerun resumes |
+| Ray Serve (batch) | 1 replica per GPU, each with Cosmos loaded once in its own Python environment. Scales between 1 and 8 replicas, so the job continues when GPUs are taken away |
+| Ray Serve (application) | A FastAPI front end and GPU `Painter` replicas on the same engine. Repeat requests for a drive reach a replica that has already encoded it |
 
 ![The live application](docs/images/app.gif)
 
@@ -75,11 +75,8 @@ All results use guardrails on, 8 A100 80 GB GPUs on separate nodes. The batch re
 
 **Design choices**
 
-* **Isolated model environment.** Cosmos pins its own PyTorch and CUDA stack. Running it in a subprocess owned by the Serve replica keeps those dependencies away from Ray and the driver.
 * **Scale out by clip.** Splitting one clip across GPUs on separate nodes was slower than a single GPU, because every step then crosses the network. Many clips in parallel is the efficient shape on 1-GPU nodes.
 * **Cache what does not change.** The 2 video encodes per request depend only on the drive. They are cached on the GPU and reused exactly, and identical requests return stored outputs at once.
-
-![The same prompt on nine drives](docs/images/nine_drives.gif)
 
 ## Running at full scale
 

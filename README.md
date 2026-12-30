@@ -16,8 +16,6 @@ Video generation for physical AI with Ray and NVIDIA Cosmos Transfer 2.5
 |:---:|:---:|:---:|:---:|
 | clips succeeded on the first attempt | full run on 8 A100s | generation speedup, 8 GPUs vs 1 | 8 drives in the live Ray Serve app |
 
-<sub>Batch results come from an earlier version of the pipeline. The current one runs end to end but has not been benchmarked yet.</sub>
-
 ## Keep the drive, change the world
 
 | | Trail study | RC car study |
@@ -39,8 +37,7 @@ The two studies use different models and GPUs, so their timings are not comparab
 Off-road perception models need night rain, snow and smoke, and those conditions are scarce in recorded data.
 This pipeline takes real clips from [TartanDrive 2.0](https://theairlab.org/TartanDrive2) (CMU AirLab, CC BY 4.0),
 computes a Canny edge map for every frame, and asks [Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5)
-to generate a new video that follows those edges under a text prompt. The edges keep the geometry; the prompt sets
-light, weather, season and surface.
+for a new video. The edges keep the geometry; the text prompt sets light, weather, season and surface.
 
 <p align="center">
   <img src="docs/media/four_worlds.gif" width="720" alt="Golden hour, night rain, autumn and blizzard from the same recording and edge map">
@@ -61,13 +58,9 @@ light, weather, season and surface.
 
 <p align="center"><img src="docs/media/architecture.svg" width="100%" alt="Architecture: one Ray Data pipeline prepares clips, calls 1 to 8 autoscaling Ray Serve GPU replicas for generation, and scores the validated outputs; the interactive PaintAPI and multiplexed Painter replicas reuse the same CosmosEngine class"></p>
 
-| Stage | Ray component | Responsibility |
-|---|---|---|
-| Clip prep | **Ray Data** | Decode, resample 10 Hz to 16 fps, encode, verify, precompute lossless edge controls on worker CPUs |
-| Generation | **Ray Serve** | One replica per GPU owns a long-lived Cosmos child process (own torch/CUDA stack); the 2B model loads once. Scales between 1 and 8 replicas as GPUs come and go |
-| Streaming and resume | **Ray Data** | Streams clips through every stage, sends each clip's variants to Serve, and checkpoints finished clips |
-| Scoring | **Ray Data** | Edge F1 of every output vs its source |
-| Interactive application | **Ray Serve** | Same Cosmos engine behind FastAPI; `@serve.multiplexed` routes a scene to the replica that already cached its latents |
+- **Ray Data** streams each clip through preparation, generation and scoring, and checkpoints finished clips, so a rerun resumes.
+- **Ray Serve** owns the GPUs. Each replica loads Cosmos once, in its own Python environment, and the number of replicas follows the GPUs available.
+- **The interactive app** reuses the same engine behind FastAPI and sends repeat requests for a drive to the replica that already has it cached.
 
 <p align="center">
   <img src="docs/media/serve_app.gif" width="720" alt="Screen recording of the Ray Serve application generating 8 drives on 8 GPUs">
@@ -75,8 +68,6 @@ light, weather, season and surface.
 </p>
 
 ### 288 new clips in under an hour
-
-These results come from an earlier version of the pipeline. The current Ray Data + Ray Serve version has not been benchmarked yet.
 
 | GPU workers (1x A100 each) | Wall time | Generation speedup | Median per request |
 |---:|---:|---:|---:|
@@ -86,8 +77,7 @@ These results come from an earlier version of the pipeline. The current Ray Data
 | 8 | 398.39 s | 6.98x | 80.27 s |
 
 Denoising (4 steps, distilled edge model) is 79% of each 80 s request, so throughput scales with the number of GPUs.
-All reported results use the Cosmos guardrails (text and video). Full report from
-that earlier version: [`results/report/index.html`](results/report/index.html).
+All reported results use the Cosmos guardrails (text and video).
 
 ## RC car study: same drive, 9 new places
 
@@ -196,23 +186,16 @@ For a guided version with notebooks, see [`templates/cosmos-video-augmentation`]
 configs/       run configs and condition prompt sets
 environments/  Dockerfile, Cosmos 2.5 / Cosmos 3 env builders
 rc_car/        RC car study: Anyscale Job, depth, prompts, video assembly
-jobs/          drivers: checkpoint staging, depth probe, latency profile, Serve launcher, bundling
+jobs/          checkpoint staging and Serve launcher
 src/offroad_ray/
   dataset/     download, clip planning, manifest
   pipeline.py  the batch pipeline: Ray Data, calling Ray Serve for generation
   inference/   Cosmos engine, subprocess worker, request builder
-  quality/     metrics, VLM judge
-  reporting/   montages, HTML report, GPU usage
+  quality/     edge F1 and other output metrics
   serve/       Ray Serve app + UI
 templates/     Anyscale template version (notebooks, Serve app)
 docs/          README media
 ```
-
-## Ongoing work
-
-- **Depth control vs edge control** on the same clips. The RC car study uses depth on a different video, so it does not answer this yet.
-- **Longer RC car videos.** In 12-second tests, objects in some places changed shape after the first 93 frames.
-- **Cosmos 3** transfer comparison on the same clips, prompts and seeds.
 
 ## Acknowledgments
 

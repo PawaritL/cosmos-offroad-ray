@@ -5,8 +5,6 @@
     python -m offroad_ray.cli fetch      configs/pilot.yaml
     python -m offroad_ray.cli prepare    configs/pilot.yaml
     python -m offroad_ray.cli pipeline   configs/pilot.yaml [--max-gpus N] [--namespace NAME]   (prepare + generate + score, streaming)
-    python -m offroad_ray.cli report     [configs/main.yaml] [--namespace NAME] [--saturation-check]
-    python -m offroad_ray.cli budget
 """
 from __future__ import annotations
 
@@ -134,50 +132,6 @@ def cmd_pipeline(args) -> int:
     return 0
 
 
-def cmd_report(args) -> int:
-    """Static HTML report -> results/report/index.html (CPU only; reads run data from disk)."""
-    from offroad_ray.reporting.report import build_report
-    cfg, ns_dir = None, None
-    if args.config:
-        from offroad_ray.config import load_config
-        cfg = load_config(args.config)
-        ns_dir = _ns_dir(cfg, args.namespace)
-    out = build_report(cfg, ns_dir, out_dir=args.out, saturation=True if args.saturation_check else None)
-    _log(f"report: {out}")
-    return 0
-
-
-def cmd_judge(args) -> int:
-    """Blind VLM judge (Cosmos-Reason1-7B) over guardrails-ON namespaces plus real source clips."""
-    import pandas as pd
-    from offroad_ray.config import load_config
-    from offroad_ray.inference.requests import engine_settings
-    from offroad_ray.quality.vlm_judge import items_from_namespaces, items_from_sources, run_judge
-    from offroad_ray.ray_env import init_ray
-    cfg = load_config(args.config)
-    init_ray()
-    nss = {}
-    for spec in args.ns:
-        label, _, path = spec.partition("=")
-        nss[label] = path
-    items = items_from_namespaces(nss)
-    if args.sources:
-        items += items_from_sources(_catalog(cfg))
-    if args.limit:
-        items = items[: args.limit]
-    s = engine_settings(cfg, "/tmp", hf_offline=True)
-    _log(f"judging {len(items)} clips on {args.gpus} GPUs -> {args.out}")
-    df = run_judge(items, args.out, cosmos_python=s["cosmos_python"], hf_home=s["hf_home"], num_gpus=args.gpus, log=_log)
-    _log(f"judged {int(df['judged'].sum())}/{len(df)}, parsed ok {int((df.get('ok') == True).sum())}")
-    return 0
-
-
-def cmd_budget(args) -> int:
-    from offroad_ray.reporting.budget import budget_status
-    print(json.dumps(budget_status(), indent=1, default=str))
-    return 0
-
-
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="offroad-ray")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -192,22 +146,6 @@ def main(argv=None) -> int:
     pl.add_argument("--max-gpus", type=int, default=None)
     pl.add_argument("--namespace", default=None, help="use a new one after changing the config")
     pl.set_defaults(fn=cmd_pipeline)
-    j = sub.add_parser("judge")
-    j.add_argument("config", help="config whose catalog supplies the real source clips")
-    j.add_argument("--ns", nargs="+", required=True, help="label=/path/to/namespace (guardrails ON only)")
-    j.add_argument("--sources", action="store_true", help="also judge the real source clips (calibration)")
-    j.add_argument("--out", required=True)
-    j.add_argument("--gpus", type=int, default=8)
-    j.add_argument("--limit", type=int, default=None)
-    j.set_defaults(fn=cmd_judge)
-    r = sub.add_parser("report")
-    r.add_argument("config", nargs="?", default=None, help="config for the namespace to detail (default: runs/main/main)")
-    r.add_argument("--namespace", default=None)
-    r.add_argument("--out", default=None, help="output directory (default: results/report)")
-    r.add_argument("--saturation-check", action="store_true",
-                   help="recompute the night saturation check (decodes the seed-101 outputs on CPU, cached as JSON)")
-    r.set_defaults(fn=cmd_report)
-    sub.add_parser("budget").set_defaults(fn=cmd_budget)
     args = p.parse_args(argv)
     return args.fn(args)
 

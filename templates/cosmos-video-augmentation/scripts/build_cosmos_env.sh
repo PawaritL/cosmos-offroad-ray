@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the isolated Cosmos Transfer 2.5 environment on shared storage.
 #
-# Design (see environments/dependency_notes.md):
+# Design:
 #   * Source checkout pinned to an exact upstream commit, never `main`.
 #   * Python interpreter installed by uv INTO shared storage so every node can
 #     execute it (a venv whose base interpreter lives in ~/.local on the head
@@ -81,7 +81,7 @@ echo "[build] uv sync took $((t1-t0)) s"
 
 PY="$ENV_DIR/venv/bin/python"
 
-# Intentional override 1 (recorded in READY.json and dependency_notes.md):
+# Intentional override 1 (recorded in READY.json):
 # the locked decord==0.6.0+cu130.torch29 (cosmos index) links libavformat.so.60
 # (FFmpeg 6), which this image does not provide (system FFmpeg 4.4 -> .so.58).
 # The PyPI decord 0.6.0 manylinux wheel bundles its own FFmpeg libraries. Cosmos
