@@ -31,9 +31,10 @@ from offroad_ray.config import ExperimentConfig  # noqa: E402
 class FakeServe:
     """Stands in for ``ray.serve`` and for the deployment handle."""
 
-    def __init__(self, log: Path, lose: int, slow: float, fail: str | None):
+    def __init__(self, log: Path, lose: int, slow: float, fail: str | None, outage: float):
         self.log, self.lose, self.slow, self.fail = log, lose, slow, fail
         self.generate = self
+        self.outage, self.made, self.back_at = outage, 0, 0.0
 
     def run(self, *args, **kwargs): self.note("deploy")
     def delete(self, name): self.note("delete")
@@ -46,8 +47,15 @@ class FakeServe:
 
     async def remote(self, req):
         clip, condition = req["sample"]["video_path"], req["sample"]["prompt"]
+        await asyncio.sleep(max(0, self.back_at - time.time()))   # no GPUs: Serve holds the request
         self.note(f"generate {clip} {condition}")
         await asyncio.sleep(self.slow if condition == "snowy" else 0.1)
+        if self.outage and self.made == 10:                       # every GPU goes away after 10 videos
+            self.note("outage")
+            self.back_at, self.outage = time.time() + self.outage, 0
+        if time.time() < self.back_at:
+            raise ActorDiedError()
+        self.made += 1
         self.note(f"generated {clip} {condition}")
         if self.lose:
             self.lose -= 1
@@ -75,9 +83,9 @@ def run(tmp_path, monkeypatch):
         "name": "t", "paths": {"root": str(tmp_path)}, "dataset": {"runs": ["a", "b"]},
         "generation": {"conditions": [{"name": "fog", "prompt": "foggy"}, {"name": "snow", "prompt": "snowy"}], "seeds": [1, 2]}})
 
-    def go(lose=0, bad_clip=None, slow_clip=None, slow_snow=0.1, fail=None):
+    def go(lose=0, bad_clip=None, slow_clip=None, slow_snow=0.1, fail=None, outage=0):
         log.write_text("")
-        fake = FakeServe(log, lose, slow_snow, fail)
+        fake = FakeServe(log, lose, slow_snow, fail, outage)
 
         def prepare_clip(row):
             time.sleep(5 if row["clip_id"] == slow_clip else 0)
@@ -118,6 +126,15 @@ def test_streams_every_video_and_survives_lost_gpus(run):
     assert sum(e.startswith("prepared") for e in events) == 10  # each clip is prepared once
     assert events.index("generate a0 foggy") < events.index("prepared b4")  # did not wait for the slowest clip
     assert events[0] == "deploy" and events[-1] == "delete"
+
+
+def test_same_run_continues_after_losing_every_gpu(run):
+    log = run(outage=5, slow_snow=1)
+    events = [what for _, what in log]
+    assert events.count("outage") == 1
+    assert len(generated(log)) > 40                           # the videos in progress were sent again
+    assert len(run.results()) == run.results().video_id.nunique() == 40
+    assert events.count("deploy") == 1                        # no restart
 
 
 def test_every_video_is_sent_at_once_and_none_waits_for_another(run):
