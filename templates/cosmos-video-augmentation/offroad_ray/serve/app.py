@@ -121,6 +121,11 @@ class ReplayPainter:
 
 
 # ----------------------------------------------------------------- API tier
+# Shared storage can take up to about a minute to show a file that another node wrote.
+FILE_TIMEOUT_S = 120
+FILE_POLL_S = 1  # how often to look for it
+
+
 class PaintIn(BaseModel):
     prompt: str
     scenes: list[str]
@@ -269,6 +274,10 @@ class PaintAPI:
             job["t_start"] = job["t_start"] or job["t_end"] - (rec.get("replica_wall_s") or 0)
             job["seconds"] = rec.get("replica_wall_s")
             if rec.get("status") == "generated_unreviewed":
+                video = self.gallery / "outputs" / job["request_id"] / "output.mp4"
+                async with asyncio.timeout(FILE_TIMEOUT_S):  # the job fails if the file never shows up
+                    while not video.exists():
+                        await asyncio.sleep(FILE_POLL_S)
                 job["status"] = "done"
                 self.durations.append(rec["replica_wall_s"])
             else:
