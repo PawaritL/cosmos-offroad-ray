@@ -78,8 +78,8 @@ class Painter:
 
 
 # ----------------------------------------------------------------- API tier
-# Shared storage can take up to about a minute to show a file that another node wrote.
-FILE_TIMEOUT_S = 120
+# How long to wait for a finished video that another node wrote to shared storage.
+FILE_TIMEOUT_S = 30
 FILE_POLL_S = 1  # how often to look for it
 
 
@@ -249,6 +249,7 @@ class PaintAPI:
                 async with asyncio.timeout(FILE_TIMEOUT_S):  # the job fails if the file never shows up
                     while not video.exists():
                         await asyncio.sleep(FILE_POLL_S)
+                        os.scandir(video.parents[1]).close()  # opening the folder refreshes this node's cached view
                 job["status"] = "done"
                 self.durations.append(rec["replica_wall_s"])
             else:
