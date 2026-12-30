@@ -168,7 +168,7 @@ For a guided version with notebooks, see [`templates/cosmos-video-augmentation`]
 
 ```
 configs/       run configs and condition prompt sets
-environments/  Dockerfile, Cosmos 2.5 / Cosmos 3 env builders
+environments/  Dockerfile, Cosmos 2.5 environment builder
 rc_car/        RC car study: Anyscale Job, depth, prompts, video assembly
 jobs/          checkpoint staging and Serve launcher
 src/offroad_ray/

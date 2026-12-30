@@ -51,7 +51,6 @@ All results use guardrails on, 8 A100 80 GB GPUs on separate nodes.
 * **Denoising dominates**: 79% of each 80.3-second request.
 * **Live generation**: the Ray Serve application generated 8 drives 100.9 seconds after one click.
 * **Structure is preserved**: edge F1 against the source is 0.82 for snow, 0.78 for rain, 0.64 for night and 0.53 for fog, where fog hides distant edges by design.
-* **Automated review is weak evidence**: a vision-language judge labeled most rain clips "overcast". Use human review for realism claims.
 
 ## System design on Ray
 

@@ -1,9 +1,8 @@
 # cosmos-offroad-ray runtime image (x86_64, host NVIDIA driver >= 580 for CUDA 13).
 #
-# OS dependencies + orchestration (Ray-side) Python deps only. The Cosmos environments are NOT baked in:
-# they are built once onto shared storage, so they survive container restarts:
+# OS dependencies + orchestration (Ray-side) Python deps only. The Cosmos environment is NOT baked in:
+# it is built once onto shared storage, so it survives container restarts:
 #   bash environments/build_cosmos_env.sh     -> $OFFROAD_ROOT/envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13 (edge + depth)
-#   bash environments/build_cosmos3_env.sh    -> $OFFROAD_ROOT/envs/cosmos3-<diffusers sha12>-cu130-py3.13
 # No model downloads, credentials, ENTRYPOINT or CMD (set HF_TOKEN when downloading the weights).
 #
 #   docker build -t offroad-cosmos environments/     (no COPY, so it also passes the Anyscale image builder)
