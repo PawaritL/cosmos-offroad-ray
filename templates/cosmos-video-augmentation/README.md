@@ -84,6 +84,7 @@ python -m offroad_ray.cli pipeline  configs/main.yaml        # prepare, generate
 anyscale job submit -f jobs/job.yaml                         # the same run as an Anyscale Job
 python -m offroad_ray.cli prepare   configs/main.yaml        # writes the list of drives the application shows
 anyscale service deploy -f jobs/service.yaml                 # the application as an Anyscale Service
+python scripts/ping_service.py                               # test it end to end (set SERVICE_URL and SERVICE_TOKEN)
 ```
 
 Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/conditions_v3.yaml` (10 more conditions). Rerunning the pipeline only generates what is missing. Use a new `--namespace` after changing the config.
@@ -114,6 +115,7 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 | `Cosmos environment not READY` | Run `python scripts/setup_data.py --with-weights`, which builds it on shared storage |
 | Gated repository error while staging weights | Accept the NVIDIA Open Model License on each Cosmos model page and set `HF_TOKEN` |
 | `no prepared catalog` when starting the application on GPUs | Run `fetch` and `prepare` with `configs/main.yaml` (13.4 GB of footage) |
+| `The TartanDrive 2.0 server is not reachable` | The dataset's own server is offline. The notebooks still run without GPUs. Try the download again later |
 | Out of memory on the first request | Use 80 GB GPUs: the first request on each GPU peaks at 71 GB |
 | Replay mode rejects a custom prompt | Replay mode only has stored outputs for the preset conditions. Set `USE_GPUS = True` to generate any prompt |
 
