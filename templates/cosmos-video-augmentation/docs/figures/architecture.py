@@ -5,10 +5,10 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
 OUT = Path(__file__).resolve().parents[1] / "images" / "architecture.png"
-C = {"data": "#e8f1fb", "data_e": "#2b7bd6", "core": "#fdf1e3", "core_e": "#e08a1e", "serve": "#eaf6ee",
+C = {"data": "#e8f1fb", "data_e": "#2b7bd6", "serve": "#eaf6ee",
      "serve_e": "#2e9a55", "store": "#f2f2f2", "store_e": "#8a8a8a", "text": "#1b1f24", "muted": "#5d6673"}
 
-fig, ax = plt.subplots(figsize=(13, 6.6), dpi=150)
+fig, ax = plt.subplots(figsize=(13, 6.6), dpi=300)
 ax.set_xlim(0, 130); ax.set_ylim(0, 66); ax.axis("off")
 
 
@@ -30,21 +30,20 @@ def band(y, h, label, color):
 
 
 # batch band
-band(33, 31, "Batch generation", C["core_e"])
+band(33, 31, "Batch pipeline", C["data_e"])
 box(4, 41, 20, 15, "TartanDrive 2.0", "real ATV camera\nframes, 10 Hz\n(public, CC BY 4.0)", C["store"], C["store_e"])
-box(30, 41, 23, 15, "Ray Data", "decode, resample to 16 fps,\nencode, verify,\nCanny edge control\n(CPU, 1 clip per block)", C["data"], C["data_e"])
-box(59, 41, 25, 15, "Ray Core scheduler", "ray.wait dispatch loop\n1 request in flight per GPU\nretries, validation, resume", C["core"], C["core_e"])
+box(30, 41, 23, 15, "Ray Data: prepare", "decode, resample to 16 fps,\nencode, verify,\nCanny edge control\n(CPU, each clip once)", C["data"], C["data_e"])
+box(59, 41, 25, 15, "Ray Data: generate", "one row per video, sent\nstraight to Serve (no GPU)\ncheckpoints finished videos", C["data"], C["data_e"])
 for i in range(4):
-    box(88 + i * 1.2, 41.5 - i * 1.2, 21, 13.5, "" if i < 3 else "GPU actors x 8", "" if i < 3 else
-        "CosmosActor + Cosmos\nTransfer 2.5 subprocess\nmodel loaded once", "white" if i < 3 else C["core"], C["core_e"])
-box(115.5, 42.5, 11.5, 11, "Outputs", "MP4 +\nrecords", C["store"], C["store_e"], fs=9.5)
+    box(88 + i * 1.2, 41.5 - i * 1.2, 21, 13.5, "" if i < 3 else "Ray Serve x 1 to 8", "" if i < 3 else
+        "1 GPU each, autoscaled\nCosmos Transfer 2.5\nmodel loaded once", "white" if i < 3 else C["serve"], C["serve_e"])
+box(115.5, 42.5, 11.5, 11, "Outputs", "MP4 +\nresults", C["store"], C["store_e"], fs=9.5)
 arrow(24.5, 48.5, 29.5, 48.5)
 arrow(53.5, 48.5, 58.5, 48.5)
-ax.text(56, 45.2, "clip\ncatalog", ha="center", fontsize=8, color=C["muted"])
 arrow(84.5, 48.5, 87.5, 46.5)
 arrow(112.6, 46, 115, 46)
 box(57, 34.6, 29, 4.4, "", "", C["data"], C["data_e"])
-ax.text(71.5, 36.8, "Ray Data quality pass (CPU)", ha="center", va="center", fontsize=9, weight="bold", color=C["text"])
+ax.text(71.5, 36.8, "Ray Data: score (CPU)", ha="center", va="center", fontsize=9, weight="bold", color=C["text"])
 ax.plot([121.2, 121.2], [42.2, 36.8], color="#444", lw=1.4)
 arrow(121.2, 36.8, 86.5, 36.8)
 
@@ -61,7 +60,7 @@ arrow(58.5, 16, 67.5, 14)
 ax.text(63, 8.6, "routed by\ndrive ID", ha="center", fontsize=8, color=C["muted"])
 ax.text(100, 16, "or", ha="center", fontsize=9, color=C["muted"])
 arrow(97, 37.3, 86, 23.6)
-ax.text(93.2, 31.0, "same actor class", fontsize=8, color=C["muted"], va="center")
+ax.text(93.2, 31.0, "same engine class", fontsize=8, color=C["muted"], va="center")
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT, bbox_inches="tight", facecolor="white")

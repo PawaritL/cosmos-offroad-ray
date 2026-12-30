@@ -29,7 +29,7 @@ def _gpu_probe() -> dict:
         "nvcc": sh("nvcc --version 2>/dev/null | tail -2 | head -1 || /usr/local/cuda/bin/nvcc --version | tail -2 | head -1"),
         "cpus_os": sh("nproc --all"), "mem_gb": sh("free -g | awk '/Mem/{print $2}'"),
         "local_storage": sh("df -h /mnt/local_storage | tail -1"),
-        "cluster_storage": sh("df -h /mnt/cluster_storage | tail -1"),
+        "shared_storage": sh("df -h /mnt/shared_storage | tail -1"),
         "ffmpeg": sh("ffmpeg -version | head -1"), "libx264": "libx264" in sh("ffmpeg -hide_banner -encoders"),
     }
 
@@ -118,7 +118,7 @@ for repo, rev, fn in repos:
 print(json.dumps(out))
 '''
 
-    @ray.remote(num_cpus=1, resources={"anyscale/accelerator_shape:1xA100-80G": 0.001})
+    @ray.remote(num_cpus=1)
     def run():
         import os
         env = {"PATH": f"{os.path.dirname(cosmos_python)}:/usr/bin:/bin", "HOME": os.environ.get("HOME", "/home/ray"),

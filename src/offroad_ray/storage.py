@@ -1,9 +1,10 @@
 """Storage helpers: atomic writes, per-record JSON files, guarded cleanup.
 
-Storage semantics on this Anyscale workspace (verified 2026-11-18):
-  /mnt/cluster_storage  NFS shared by head and all workers; scoped to this
-                        workspace; survives node replacement and workspace restarts,
-                        deleted with the workspace.
+Storage semantics on Anyscale:
+  /mnt/shared_storage  NFS shared by every workload and user on the cloud; stays until
+                        deleted by hand. Everyone on the cloud can read and change it.
+                        Optional: some Kubernetes clouds do not have it.
+  /mnt/cluster_storage  the fallback when there is no /mnt/shared_storage.
   /mnt/user_storage     NFS scoped to the user across workspaces.
   /mnt/local_storage    node-local NVMe on workers (369 GB); lost on node replacement.
 """

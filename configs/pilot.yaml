@@ -1,4 +1,4 @@
-# Phase B pilot: 3 source clips (3 runs) x 4 appearance conditions x 2 seeds = 24 requests.
+# Small first run: 3 clips from 3 drives x 4 conditions x 2 seeds = 24 videos.
 name: pilot
 dataset:
   runs:
@@ -13,7 +13,5 @@ generation:
   conditions_file: conditions.yaml
   seeds: [101, 202]
   control_weights: [1.0]
-scheduler:
-  num_actors: 8
-budget:
-  max_generation_attempts: 500
+serve:
+  max_gpus: 8

@@ -1,12 +1,11 @@
-# Anyscale Job: the full 288-clip run (prepare, generate, score) on 8 A100 80 GB GPUs.
+# Anyscale Job: the full 288-clip run (prepare, generate, score) on up to 8 A100 80 GB GPUs.
+# It continues on fewer GPUs if some are taken away. Submit it again to resume.
 #   anyscale job submit -f jobs/job.yaml
-#   anyscale job submit -f jobs/job.yaml -- python -m offroad_ray.cli generate configs/quickstart.yaml
+#   anyscale job submit -f jobs/job.yaml -- python -m offroad_ray.cli pipeline configs/quickstart.yaml
 name: cosmos-video-augmentation
 containerfile: Dockerfile
 working_dir: .
-env_vars:
-  COSMOS_SHARED: /mnt/user_storage/cosmos-video-augmentation
-compute_config:
+compute_config:                           # on Kubernetes, use the head_node and worker_nodes from compute_config.yaml
   head_node:
     instance_type: n2-standard-8          # AWS: m5.2xlarge
   worker_nodes:
@@ -15,7 +14,5 @@ compute_config:
       max_nodes: 8
 entrypoint: >-
   python -m offroad_ray.cli fetch configs/main.yaml &&
-  python -m offroad_ray.cli prepare configs/main.yaml &&
-  python -m offroad_ray.cli generate configs/main.yaml &&
-  python -m offroad_ray.cli review configs/main.yaml
+  python -m offroad_ray.cli pipeline configs/main.yaml
 max_retries: 0

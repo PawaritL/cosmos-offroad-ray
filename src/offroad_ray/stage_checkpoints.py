@@ -1,7 +1,7 @@
-"""Stage pinned checkpoints into the shared HF cache once, before any actor starts.
+"""Stage pinned checkpoints into the shared HF cache once, before any Serve replica starts.
 
 Runs in the isolated Cosmos interpreter on ONE worker (never on the head), so
-eight actors later load from cache with HF_HUB_OFFLINE=1 instead of racing to
+the replicas later load from cache with HF_HUB_OFFLINE=1 instead of racing to
 download the same files. File list mirrors cosmos-transfer2.5 v1.5.4 for
 model=edge/distilled with guardrails enabled.
 
@@ -18,7 +18,7 @@ FILES = [  # (repo, revision, filename)
     ("nvidia/Cosmos-Predict2.5-2B", "f176dc95b4a70f53ce01c4b302851595e7322b00", "tokenizer.pth"),
     # Not used by edge/distilled, but v1.5.4 downloads it as an import side effect of
     # interactive/configs/registry_experiment/experiments_dmd2_ac_predict2p5.py (_build_no_s3_run),
-    # at revision "main" (upstream unpinned). Must be cached or offline actors fail to initialise.
+    # at revision "main" (upstream unpinned). Must be cached or offline replicas fail to start.
     ("nvidia/Cosmos-Predict2.5-2B", "main", "robot/action-cond/38c6c645-7d41-4560-8eeb-6f4ddc0e6574_ema_bf16.pt"),
 ]
 SNAPSHOTS = [  # (repo, revision) full directories
@@ -62,6 +62,9 @@ def main(out):
     res["all_ok"] = all(i["ok"] for i in res["items"])
     json.dump(res, open(out, "w"), indent=1)
     print(json.dumps(res))
+    failed = [f"{i['repo']}: {i['error']}" for i in res["items"] if not i["ok"]]
+    if failed:
+        sys.exit("Some checkpoints were not downloaded:\n" + "\n".join(failed))
 
 
 if __name__ == "__main__":

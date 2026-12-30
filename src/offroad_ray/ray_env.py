@@ -1,6 +1,6 @@
 """Connect to the existing Ray cluster with a reproducible runtime environment.
 
-Ray tasks and actors run in the Anyscale Python (Ray 2.60.0, Python 3.13) plus
+Ray Data and Ray Serve run in the Anyscale Python (Ray 2.60.0, Python 3.13) plus
 a pinned pip layer derived from pyproject.toml. Cosmos itself never enters this
 environment; it runs in a separate interpreter launched as a subprocess.
 """
@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
+
+from offroad_ray.config import DEFAULT_ROOT
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = PROJECT_ROOT / "src"
@@ -22,10 +24,6 @@ THREAD_ENV = {
     "OFFROAD_FFMPEG_THREADS": "2",
 }
 
-# Custom resource present only on GPU worker nodes; requesting a tiny fraction
-# keeps CPU work off the head (which also advertises 0 CPUs to Ray here).
-WORKER_ONLY = {"anyscale/accelerator_shape:1xA100-80G": 0.001}
-
 
 def pinned_requirements() -> list[str]:
     data = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())
@@ -37,7 +35,7 @@ def runtime_env(extra_env: dict | None = None) -> dict:
     return {
         "py_modules": [str(SRC_DIR / "offroad_ray")],
         "pip": {"packages": pinned_requirements(), "pip_check": False},
-        "env_vars": {**THREAD_ENV, **(extra_env or {})},
+        "env_vars": {**THREAD_ENV, "OFFROAD_ROOT": DEFAULT_ROOT, **(extra_env or {})},
     }
 
 

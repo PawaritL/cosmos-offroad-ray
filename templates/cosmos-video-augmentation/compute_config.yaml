@@ -1,0 +1,19 @@
+# Compute for a workspace that runs this template live: a CPU head node and up to 8 GPU workers.
+#   anyscale compute-config create -n cosmos-video-augmentation -f compute_config.yaml
+#   anyscale workspace_v2 create -n cosmos-video-augmentation --containerfile Dockerfile --compute-config cosmos-video-augmentation
+# Add --cloud <name> to both the create and later workspace_v2 commands if it is not your default cloud.
+# (For compute-config create, set `cloud: <name>` in this file.)
+# Workers start when Ray Serve asks for a GPU and stop when they are idle.
+head_node:
+  required_resources: {CPU: 8, memory: 32Gi}
+  resources: {CPU: 0, GPU: 0}               # keep video work off the head node
+worker_nodes:
+  - name: gpu
+    required_resources: {CPU: 12, memory: 160Gi, GPU: 1, accelerator: H100}   # needs 80 GB of GPU memory
+    min_nodes: 0
+    max_nodes: 8                            # one Cosmos replica per GPU; also set serve.max_gpus in configs/main.yaml
+# On virtual machines, name instance types in place of required_resources:
+#   Google Cloud: n2-standard-8 (head), a2-ultragpu-1g (worker, 1x A100 80 GB)
+#   AWS:          m5.2xlarge (head),    p4de.24xlarge (worker, 8x A100 80 GB, max_nodes: 1)
+# On Kubernetes with Kueue, add your queue:
+#   advanced_instance_config: {metadata: {labels: {kueue.x-k8s.io/queue-name: <queue>}}}

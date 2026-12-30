@@ -25,7 +25,7 @@ def _cfg(**kw):
 
 # ---------------------------------------------------------------- config
 def test_shipped_configs_validate():
-    for name in ("pilot", "benchmark", "main"):
+    for name in ("pilot", "main"):
         p = PROJECT / "configs" / f"{name}.yaml"
         if p.exists():
             cfg = load_config(p)

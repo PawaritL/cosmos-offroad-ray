@@ -117,3 +117,16 @@ def select_windows(src_t: np.ndarray, valid: np.ndarray, *, num_frames: int, fps
             rejected.append({"t0": float(t0), "reasons": reasons})
             t0 += 0.5
     return chosen, rejected
+
+
+def spread_across_runs(clips: list[dict], n: int) -> list[dict]:
+    """Pick n clips round-robin across runs so a small subset still spans runs."""
+    by_run: dict[str, list[dict]] = {}
+    for c in clips:
+        by_run.setdefault(c["run_id"], []).append(c)
+    out: list[dict] = []
+    while len(out) < n and any(by_run.values()):
+        for r in sorted(by_run):
+            if by_run[r] and len(out) < n:
+                out.append(by_run[r].pop(0))
+    return out

@@ -13,8 +13,10 @@ from typing import Literal
 import pydantic
 import yaml
 
-# Shared storage that every node of a Workspace or Job can read. Override with COSMOS_SHARED.
-DEFAULT_ROOT = os.environ.get("COSMOS_SHARED", "/mnt/user_storage/cosmos-video-augmentation")
+# Shared storage that every node can read. /mnt/shared_storage is optional on Anyscale, so some
+# Kubernetes clouds do not have it. Fall back to /mnt/cluster_storage there. COSMOS_SHARED overrides both.
+STORAGE = "/mnt/shared_storage" if os.path.isdir("/mnt/shared_storage") else "/mnt/cluster_storage"
+DEFAULT_ROOT = os.environ.get("COSMOS_SHARED", f"{STORAGE}/cosmos-video-augmentation")
 
 
 class _Strict(pydantic.BaseModel):
@@ -106,19 +108,12 @@ class GenerationConfig(_Strict):
         return v
 
 
-class SchedulerConfig(_Strict):
-    num_actors: int = 8
-    cpus_per_actor: float = 4.0
-    max_attempts_per_request: int = 2
-    """Total attempts for transient infrastructure failures (never for guardrail blocks)."""
+class ServeConfig(_Strict):
+    max_gpus: int = 8
+    """Most GPU replicas to run; Ray Serve scales between 1 and this."""
+    cpus_per_replica: float = 4.0
     request_timeout_s: float = 900.0
     init_timeout_s: float = 1800.0
-    max_actor_restarts: int = 2
-
-
-class BudgetConfig(_Strict):
-    max_generation_attempts: int = 500
-    max_gpu_worker_hours: float = 2.0
 
 
 class ExperimentConfig(_Strict):
@@ -128,10 +123,9 @@ class ExperimentConfig(_Strict):
     clips: ClipConfig = ClipConfig()
     control: ControlConfig = ControlConfig()
     generation: GenerationConfig
-    scheduler: SchedulerConfig = SchedulerConfig()
-    budget: BudgetConfig = BudgetConfig()
+    serve: ServeConfig = ServeConfig()
     max_clips: int | None = None
-    """Cap on prepared clips used for generation (pilot uses a small subset)."""
+    """Cap on prepared clips used for generation."""
 
     @pydantic.model_validator(mode="after")
     def _check(self) -> "ExperimentConfig":

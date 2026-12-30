@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the isolated Cosmos Transfer 2.5 environment on shared storage.
 #
-# Design (see environments/dependency_notes.md):
+# Design:
 #   * Source checkout pinned to an exact upstream commit, never `main`.
 #   * Python interpreter installed by uv INTO shared storage so every node can
 #     execute it (a venv whose base interpreter lives in ~/.local on the head
@@ -19,7 +19,9 @@ COSMOS_COMMIT="${COSMOS_COMMIT:-45c6f0fb4c21d4bed8907a1e153326ad4b6686c0}"   # t
 COSMOS_TAG="${COSMOS_TAG:-v1.5.4}"
 CUDA_EXTRA="${CUDA_EXTRA:-cu130}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.13}"
-ROOT="${OFFROAD_ROOT:-/mnt/cluster_storage/cosmos-offroad}"
+# /mnt/shared_storage is optional: some Kubernetes clouds only have /mnt/cluster_storage.
+STORAGE=/mnt/shared_storage; [[ -d $STORAGE ]] || STORAGE=/mnt/cluster_storage
+ROOT="${OFFROAD_ROOT:-$STORAGE/cosmos-offroad}"
 ENV_ID="ct25-${COSMOS_TAG}-${COSMOS_COMMIT:0:8}-${CUDA_EXTRA}-py${PYTHON_VERSION}"
 
 SRC_DIR="$ROOT/src/cosmos-transfer2.5-${COSMOS_COMMIT:0:12}"
@@ -70,13 +72,16 @@ cd "$SRC_DIR"
 uv --version
 uv python install "$PYTHON_VERSION"
 t0=$(date +%s)
-uv sync --locked --extra="$CUDA_EXTRA" --python "$PYTHON_VERSION" --no-dev
+sync=(uv sync --locked --extra="$CUDA_EXTRA" --python "$PYTHON_VERSION" --no-dev)
+# Parallel installs onto a network disk can fail on a file rename. Reinstall once if so:
+# a plain re-sync would keep half-copied packages.
+"${sync[@]}" || "${sync[@]}" --reinstall
 t1=$(date +%s)
 echo "[build] uv sync took $((t1-t0)) s"
 
 PY="$ENV_DIR/venv/bin/python"
 
-# Intentional override 1 (recorded in READY.json and dependency_notes.md):
+# Intentional override 1 (recorded in READY.json):
 # the locked decord==0.6.0+cu130.torch29 (cosmos index) links libavformat.so.60
 # (FFmpeg 6), which this image does not provide (system FFmpeg 4.4 -> .so.58).
 # The PyPI decord 0.6.0 manylinux wheel bundles its own FFmpeg libraries. Cosmos

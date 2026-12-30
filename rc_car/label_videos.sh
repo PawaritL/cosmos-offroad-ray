@@ -1,7 +1,9 @@
 #!/bin/bash
 # Adds a translucent label (top right) to the blog set. Run after make_videos.sh. places/ stays clean.
 set -e
-FF=${FFMPEG:-$(command -v ffmpeg || ls /mnt/cluster_storage/cosmos-offroad/envs/*/venv/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux* | head -1)}
+# /mnt/shared_storage is optional: some Kubernetes clouds only have /mnt/cluster_storage.
+STORAGE=/mnt/shared_storage; [[ -d $STORAGE ]] || STORAGE=/mnt/cluster_storage
+FF=${FFMPEG:-$(command -v ffmpeg || ls $STORAGE/cosmos-offroad/envs/*/venv/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux* | head -1)}
 O=${1:?usage: label_videos.sh OUTPUT_FOLDER}; T=$(mktemp -d); mkdir -p $O/places_labeled $O/gif
 FONT=${FONT:-$(fc-list : file 2>/dev/null style | grep -iE 'arialbd|LiberationSans-Bold\.|DejaVuSans-Bold\.|Poppins-SemiBold|NotoSans-Bold\.' | head -1 | cut -d: -f1)}
 [ -n "$FONT" ] || FONT=$(find / -xdev \( -iname 'arialbd.ttf' -o -iname 'LiberationSans-Bold.ttf' -o -iname 'DejaVuSans-Bold.ttf' \) 2>/dev/null | head -1)

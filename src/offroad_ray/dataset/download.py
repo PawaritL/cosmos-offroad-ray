@@ -33,7 +33,7 @@ def _client():
     from botocore import UNSIGNED
     from botocore.client import Config
     return boto3.client("s3", endpoint_url=ENDPOINT,
-                        config=Config(signature_version=UNSIGNED, retries={"max_attempts": 5}))
+                        config=Config(signature_version=UNSIGNED, connect_timeout=5, retries={"max_attempts": 5}))
 
 
 def object_key(run_id: str, filename: str) -> str:
@@ -119,12 +119,16 @@ def fetch_run(run_id: str, camera: str, raw_dir: str) -> dict:
 def fetch_runs(runs: list[str], camera: str, raw_dir: str, max_download_gb: float) -> list[dict]:
     """Budget-check, then fetch runs in parallel as Ray tasks on worker nodes."""
     import ray
-    from offroad_ray.ray_env import WORKER_ONLY
+    from botocore.exceptions import ConnectionError
 
-    sizes = {r: head_size(r, f"{camera}.tar") for r in runs}
+    try:
+        sizes = {r: head_size(r, f"{camera}.tar") for r in runs}
+    except ConnectionError:
+        raise SystemExit(f"The TartanDrive 2.0 server is not reachable: {ENDPOINT}\n"
+                         "It is run by Carnegie Mellon University and is sometimes offline. Try again later.")
     already = {r for r in runs if (Path(raw_dir) / r / f"{camera}.tar.meta.json").exists()}
     new_gb = sum(s for r, s in sizes.items() if r not in already) / 1e9
     if new_gb > max_download_gb:
         raise RuntimeError(f"planned new download {new_gb:.2f} GB exceeds max_download_gb={max_download_gb}")
-    task = ray.remote(num_cpus=1, resources=WORKER_ONLY, max_retries=2)(fetch_run)
+    task = ray.remote(num_cpus=1, max_retries=2)(fetch_run)
     return ray.get([task.remote(r, camera, raw_dir) for r in runs])

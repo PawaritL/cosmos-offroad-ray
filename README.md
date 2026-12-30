@@ -8,13 +8,9 @@ Video generation for physical AI with Ray and NVIDIA Cosmos Transfer 2.5
 
 [**Interactive replay**](https://paint-the-trail.pages.dev/replay/) · [Getting started](#getting-started) · [RC car study](#rc-car-study-same-drive-9-new-places)
 
-<img src="docs/media/hero.gif" width="720" alt="One real 5.8 s drive followed by Cosmos Transfer 2.5 outputs for golden hour, night rain, autumn, blue hour, blizzard and rain">
+<img src="docs/media/hero.gif" width="560" alt="One real 5.8 s drive followed by Cosmos Transfer 2.5 outputs for golden hour, night rain, autumn, blue hour, blizzard and rain">
 
 </div>
-
-| **288 / 288** | **51.5 min** | **6.98x** | **100.9 s** |
-|:---:|:---:|:---:|:---:|
-| clips succeeded on the first attempt | full run on 8 A100s | generation speedup, 8 GPUs vs 1 | 8 drives in the live Ray Serve app |
 
 ## Keep the drive, change the world
 
@@ -37,11 +33,11 @@ The two studies use different models and GPUs, so their timings are not comparab
 Off-road perception models need night rain, snow and smoke, and those conditions are scarce in recorded data.
 This pipeline takes real clips from [TartanDrive 2.0](https://theairlab.org/TartanDrive2) (CMU AirLab, CC BY 4.0),
 computes a Canny edge map for every frame, and asks [Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5)
-to generate a new video that follows those edges under a text prompt. The edges keep the geometry; the prompt sets
-light, weather, season and surface.
+for a new video. The edges keep the geometry; the text prompt sets light, weather, season and surface.
+All results use the Cosmos guardrails (text and video).
 
 <p align="center">
-  <img src="docs/media/four_worlds.gif" width="720" alt="Golden hour, night rain, autumn and blizzard from the same recording and edge map">
+  <img src="docs/media/four_worlds.gif" width="560" alt="Golden hour, night rain, autumn and blizzard from the same recording and edge map">
   <br><sub>Golden hour, night rain, autumn and blizzard, generated from the same recording and edge map.</sub>
 </p>
 
@@ -51,39 +47,22 @@ light, weather, season and surface.
 </p>
 
 <p align="center">
-  <img src="docs/media/nine_drives_night_rain.gif" width="720" alt="The night rain prompt applied to nine different drives">
+  <img src="docs/media/nine_drives_night_rain.gif" width="600" alt="The night rain prompt applied to nine different drives">
   <br><sub>The same night rain prompt on nine drives. Headlight falloff and wet ground follow each trail's layout.</sub>
 </p>
 
 ### Ray: the engine behind every frame
 
-<p align="center"><img src="docs/media/architecture.svg" width="100%" alt="Architecture: Ray Data clip preparation, clip catalog, ray.wait scheduler, eight persistent CosmosActor GPU workers, validated outputs and Ray Data scoring; Ray Serve PaintAPI and multiplexed Painter replicas reuse the same actor class"></p>
+<p align="center"><img src="docs/media/architecture.svg" width="100%" alt="Architecture: one Ray Data pipeline prepares clips, calls 1 to 8 autoscaling Ray Serve GPU replicas for generation, and scores the validated outputs; the interactive PaintAPI and multiplexed Painter replicas reuse the same CosmosEngine class"></p>
 
-| Stage | Ray component | Responsibility |
-|---|---|---|
-| Clip prep | **Ray Data** | Decode, resample 10 Hz to 16 fps, encode, verify, precompute lossless edge controls on worker CPUs |
-| Generation | **Ray Core actors** | One persistent actor per GPU owns a long-lived Cosmos child process (own torch/CUDA stack); the 2B model loads once |
-| Scheduling | **`ray.wait`** | One request in flight per actor, infra retries on a replacement actor, per-request records for resume |
-| Scoring | **Ray Data** | Edge F1 vs source, CIELAB chroma, frozen-frame checks, blind Cosmos-Reason1 judge |
-| Interactive application | **Ray Serve** | Same actors behind FastAPI; `@serve.multiplexed` routes a scene to the replica that already cached its latents |
+- **Ray Data** has one row per video to generate. Each row goes to Ray Serve as soon as its clip is prepared, without waiting for other videos. Finished videos are checkpointed, so a rerun resumes.
+- **Ray Serve** owns the GPUs. Each replica loads Cosmos once, in its own Python environment, and the number of replicas follows the GPUs available.
+- **The interactive app** reuses the same engine behind FastAPI and sends repeat requests for a drive to the replica that already has it cached.
 
 <p align="center">
-  <img src="docs/media/serve_app.gif" width="720" alt="Screen recording of the Ray Serve application generating 8 drives on 8 GPUs">
+  <img src="docs/media/serve_app.gif" width="560" alt="Screen recording of the Ray Serve application generating 8 drives on 8 GPUs">
   <br><sub>Interactive Ray Serve application: a drive and condition are selected, then 8 drives are generated in parallel on 8 GPUs (playback accelerated).</sub>
 </p>
-
-### 288 new clips in under an hour
-
-| Actors (1x A100 each) | Wall time | Generation speedup | Median per request |
-|---:|---:|---:|---:|
-| 1 | 2067.75 s | 1.00x | 79.79 s |
-| 2 | 1107.90 s | 1.96x | 80.19 s |
-| 4 | 624.94 s | 3.75x | 80.26 s |
-| 8 | 398.39 s | 6.98x | 80.27 s |
-
-Denoising (4 steps, distilled edge model) is 79% of each 80 s request, so throughput scales with the number of GPUs.
-All reported results use the Cosmos guardrails (text and video). Full numbers:
-[`results/report/index.html`](results/report/index.html).
 
 ## RC car study: same drive, 9 new places
 
@@ -91,7 +70,7 @@ The Anyscale Robotics Lab converted a Traxxas Sledge, a 1/8-scale RC car, into a
 6.2-second segment of a drive through the office and generates the same drive in nine new places.
 
 <p align="center">
-  <img src="docs/media/rc_original_and_depth.gif" width="840" alt="The original office drive on the left and its depth map on the right">
+  <img src="docs/media/rc_original_and_depth.gif" width="800" alt="The original office drive on the left and its depth map on the right">
   <br><sub>Input: the original office drive, and the depth map that guides every generated video.</sub>
 </p>
 
@@ -103,7 +82,7 @@ The Anyscale Robotics Lab converted a Traxxas Sledge, a 1/8-scale RC car, into a
 1. **Prepare.** Convert the recording to 1280x720 at 15 fps.
 2. **Estimate depth.** Video Depth Anything computes one depth map per frame from the color video.
 3. **Describe each place.** Each prompt gives the shapes in the office a new identity: a desk becomes a medical cart, open booths become patient bays.
-4. **Generate in parallel.** One Ray worker per GPU loads the model once, then takes places from a shared queue.
+4. **Generate in parallel.** Each GPU loads the model once, then generates one place after another.
 
 **Control strength** sets the influence of the depth map. We compared three values across all nine places:
 
@@ -124,7 +103,6 @@ These are early results from one drive, judged from still frames, with no formal
 
 Both use the depth model with 35 steps at 720p on one GPU. The H100 clips ranged from 289 to 322 s. Treat the ratio as indicative: the A100 figure
 comes from a single clip of a different video, and that run also computed its depth map.
-Not measured yet: the distilled edge model on H100, multi-GPU scaling on H100, and any B200 performance.
 
 <details>
 <summary><b>RC car hardware and wiring</b></summary>
@@ -144,74 +122,70 @@ Not measured yet: the distilled edge model on H100, multi-GPU scaling on H100, a
 ## Getting started
 
 These steps run the trail study. For the RC car study, see [`rc_car/README.md`](rc_car/README.md). To explore without GPUs, open the
-[interactive replay](https://paint-the-trail.pages.dev/replay/) or the [Anyscale template](templates/cosmos-video-augmentation).
+[interactive replay](https://paint-the-trail.pages.dev/replay/) or the [template notebooks](templates/cosmos-video-augmentation).
 
-**Requirements:** a Ray 2.60 cluster with NVIDIA GPUs with 80 GB of memory (tested on A100 for the trail study and H100 for the RC car study), shared storage at
-`/mnt/cluster_storage`, a Hugging Face account with access to `nvidia/Cosmos-Transfer2.5-2B` and `nvidia/Cosmos-Guardrail1`.
+**Requirements**
+
+- A Ray 2.60 cluster with 80 GB NVIDIA GPUs (tested on A100 and H100).
+- Shared storage at `/mnt/shared_storage`. It is optional on Anyscale, so some Kubernetes clouds do not have it; the code then uses `/mnt/cluster_storage`. Set `OFFROAD_ROOT` to use another path.
+- A Hugging Face account with access to `nvidia/Cosmos-Transfer2.5-2B`, `nvidia/Cosmos-Predict2.5-2B` and `nvidia/Cosmos-Guardrail1`.
 
 ```bash
 # 1. Container image and environments
 docker build -t offroad-cosmos environments/            # or use environments/Dockerfile as an Anyscale image
 UV_CACHE_DIR=/tmp/uv-cache bash environments/build_cosmos_env.sh   # isolated Cosmos 2.5 env on shared storage
 uv venv --system-site-packages .venv && uv pip install -e '.[test]'
-hf auth login
+export HF_TOKEN=hf_...                                 # used only to download the weights, never written to shared storage
 
 # 2. Cluster validation and checkpoint staging
 .venv/bin/python -m offroad_ray.cli preflight
-.venv/bin/python -m offroad_ray.cli env-check configs/pilot.yaml
 .venv/bin/python jobs/stage_checkpoints.py
 
-# 3. Data acquisition and clip preparation (Ray Data, CPU)
-.venv/bin/python -m offroad_ray.cli fetch   configs/pilot.yaml
-.venv/bin/python -m offroad_ray.cli prepare configs/pilot.yaml
+# 3. Data acquisition, and a check of the Cosmos environment on one prepared clip
+.venv/bin/python -m offroad_ray.cli fetch     configs/pilot.yaml
+.venv/bin/python -m offroad_ray.cli prepare   configs/pilot.yaml
+.venv/bin/python -m offroad_ray.cli env-check configs/pilot.yaml
 
-# 4. Generation on all GPUs (resumable) and quality review
-.venv/bin/python -m offroad_ray.cli generate configs/pilot.yaml --actors 8
-.venv/bin/python -m offroad_ray.cli review   configs/pilot.yaml
+# 4. The pipeline: prepare (reuses cached clips), generate and score, on 1 to 8 GPUs. Rerun the same command to resume;
+#    use a new --namespace after changing the config
+.venv/bin/python -m offroad_ray.cli pipeline configs/pilot.yaml --max-gpus 8
 
-# 5. Full run, scaling benchmark and report
-.venv/bin/python -m offroad_ray.cli generate  configs/main.yaml
-.venv/bin/python -m offroad_ray.cli benchmark configs/benchmark.yaml --actors 1 2 4 8
-.venv/bin/python -m offroad_ray.cli report
+# 5. Full run
+.venv/bin/python -m offroad_ray.cli fetch    configs/main.yaml
+.venv/bin/python -m offroad_ray.cli pipeline configs/main.yaml --max-gpus 8
 
-# 6. Interactive application on Ray Serve
+# 6. Interactive application on Ray Serve (prepare writes the clip catalog it reads)
+.venv/bin/python -m offroad_ray.cli prepare configs/main.yaml
 .venv/bin/python jobs/serve_demo.py up --replicas 8 --guardrails
 .venv/bin/python jobs/serve_demo.py down
 ```
 
 Conditions live in `configs/conditions*.yaml` (prompts per condition); `configs/conditions_v3.yaml` has the ten
 extended ones (dust, golden hour glare, blue hour, blizzard, wildfire smoke, autumn, flooded mud, frost, night rain, drought).
-For a guided version with notebooks and a GPU-free replay, see [`templates/cosmos-video-augmentation`](templates/cosmos-video-augmentation).
+For a guided version with notebooks, see [`templates/cosmos-video-augmentation`](templates/cosmos-video-augmentation).
 
 ## Repository layout
 
 ```
 configs/       run configs and condition prompt sets
-environments/  Dockerfile, Cosmos 2.5 / Cosmos 3 env builders
+environments/  Dockerfile, Cosmos 2.5 environment builder
 rc_car/        RC car study: Anyscale Job, depth, prompts, video assembly
-jobs/          drivers: checkpoint staging, depth probe, latency profile, Serve launcher, bundling
+jobs/          checkpoint staging and Serve launcher
 src/offroad_ray/
   dataset/     download, clip planning, manifest
-  inference/   CosmosActor, subprocess worker, scheduler
-  quality/     metrics, review page, VLM judge
-  reporting/   benchmark charts, montages, HTML report
+  pipeline.py  the batch pipeline: Ray Data, calling Ray Serve for generation
+  inference/   Cosmos engine, subprocess worker, request builder
+  quality/     edge F1 and other output metrics
   serve/       Ray Serve app + UI
-templates/     Anyscale template version (notebooks, Serve app, CPU replay)
+templates/     Anyscale template version (notebooks, Serve app)
 docs/          README media
 ```
-
-## Ongoing work
-
-- **Depth control vs edge control** on the same clips. The RC car study uses depth on a different video, so it does not answer this yet.
-- **Longer RC car videos.** In 12-second tests, objects in some places changed shape after the first 93 frames.
-- **Cosmos 3** transfer comparison on the same clips, prompts and seeds.
 
 ## Acknowledgments
 
 Alicia Chua, Alexandr Plashchinsky, Nickhil Gupta, Abhishek Sriram, Abhishek Monangi, Pawarit Laosunthara, Omar Shorbaji.
 
-Trail footage: [TartanDrive 2.0](https://theairlab.org/TartanDrive2), AirLab, Carnegie Mellon University, CC BY 4.0.
-RC car footage: Anyscale Robotics Lab.
-Models: [NVIDIA Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5), Cosmos-Guardrail1,
-Cosmos-Reason1-7B, Qwen3Guard,
-Video Depth Anything. Code: Apache-2.0.
+- **Trail footage:** [TartanDrive 2.0](https://theairlab.org/TartanDrive2), AirLab, Carnegie Mellon University, CC BY 4.0
+- **RC car footage:** Anyscale Robotics Lab
+- **Models:** [NVIDIA Cosmos Transfer 2.5](https://github.com/nvidia-cosmos/cosmos-transfer2.5), Cosmos-Guardrail1, Cosmos-Reason1-7B, Qwen3Guard, Video Depth Anything
+- **Code:** Apache-2.0

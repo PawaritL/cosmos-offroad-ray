@@ -32,47 +32,20 @@ NB01 = [
 
 This notebook covers the batch side of the workflow:
 
-1. **Ray Core**: tasks and actors, the building blocks of the generation pool.
-2. **Ray Data**: turning raw TartanDrive 2.0 camera frames into model-ready clips and edge controls.
-3. **Generation**: a pool of persistent GPU actors running NVIDIA Cosmos Transfer 2.5.
-4. **Scaling**: the same 24 requests on 1, 2, 4 and 8 GPUs.
+1. **Ray Data and Ray Serve**: what each one does here.
+2. **Preparation**: turning raw TartanDrive 2.0 camera frames into model-ready clips and edge controls.
+3. **Generation**: a Ray Data pipeline that calls NVIDIA Cosmos Transfer 2.5 on Ray Serve.
 
-With `USE_GPUS = False` (the default) every cell runs on CPU and reads stored results from the data bundle. Set `USE_GPUS = True` to generate live.''',
+With `USE_GPUS = False` (the default) every cell runs on CPU with sample videos and stored results. Set `USE_GPUS = True` to generate live.''',
 SETUP,
-'''md:## 1. Ray Core in brief
+'''md:## 1. Ray Data and Ray Serve in brief
 
-A **task** is a function that runs somewhere on the cluster. An **actor** is a class instance that lives on one node and keeps its state between calls. The generation pool in this template is built from actors, because loading Cosmos Transfer 2.5 takes about a minute and should happen once per GPU, not once per clip.''',
+**Ray Data** streams clips through a chain of steps on the cluster's CPUs. **Ray Serve** keeps Cosmos loaded on each GPU and answers its requests, because loading the model takes one to three minutes and should happen once per GPU, not once per clip.''',
 '''import ray
 from offroad_ray.ray_env import init_ray
 
 init_ray()
 print({k: v for k, v in ray.cluster_resources().items() if k in ("CPU", "GPU", "memory")})''',
-'''from pathlib import Path
-
-@ray.remote(num_cpus=1)
-def probe_clip(path: str) -> dict:
-    """A task: read the video header of one clip."""
-    from offroad_ray.video_io import probe
-    p = probe(path)
-    return {"clip": Path(path).parent.name, "width": p["width"], "height": p["height"],
-            "frames": p["frames"], "fps": round(p["fps"], 2)}
-
-refs = [probe_clip.remote(str(nh.MEDIA / sid / "src.mp4")) for sid in nh.scenes()]   # runs in parallel
-pd.DataFrame(ray.get(refs))''',
-'''@ray.remote(num_cpus=0.5)
-class FrameReader:
-    """An actor: state (here a call counter) persists between calls, as a loaded model does."""
-    def __init__(self):
-        self.calls = 0
-
-    def first_frame_shape(self, path: str):
-        import cv2
-        self.calls += 1
-        ok, frame = cv2.VideoCapture(path).read()
-        return frame.shape, self.calls
-
-reader = FrameReader.remote()
-ray.get([reader.first_frame_shape.remote(str(nh.MEDIA / sid / "src.mp4")) for sid in list(nh.scenes())[:3]])''',
 '''md:## 2. Prepare clips with Ray Data
 
 TartanDrive 2.0 records the ATV's front camera at 10 Hz. Cosmos Transfer 2.5 expects 93 frames at 16 fps, plus a control video: here, the Canny edge map of every frame. The preparation pipeline decodes frames, checks timestamps, resamples by repeating the nearest frame, encodes the model input, verifies it by decoding it back and computes the edge control. Ray Data spreads this across CPUs with one clip per block.
@@ -86,7 +59,7 @@ ds = (ray.data.from_items(runs)
 ds.write_parquet(catalog_dir)
 ```
 
-The cell below runs the pipeline live when the raw footage is present (`python scripts/setup_data.py --with-raw`, about 1.5 GB). Otherwise it shows the stored statistics from the original 27-clip run.''',
+The cell below runs this preparation step live when the raw footage is present (`python scripts/setup_data.py --with-raw`, about 1.5 GB). Otherwise it shows the stored statistics from the original 27-clip run.''',
 '''from offroad_ray.config import load_config
 
 cfg = load_config("configs/quickstart.yaml")
@@ -95,65 +68,51 @@ if (cfg.paths.raw_dir / cfg.dataset.runs[0]).exists():
     stats = run_prepare(cfg, concurrency=4)
 else:
     print("Raw footage not downloaded: showing the stored preparation run.")
-    stats = nh.read_json(nh.RESULTS / "dataset" / "prepare_main.json")
+    stats = nh.read_json(nh.RESULTS / "prepare_main.json")
 {k: stats[k] for k in ("ok", "rows", "wall_s", "cache_hits") if k in stats}''',
 '''from IPython.display import Image
-Image(str(nh.RESULTS / "dataset" / "contact_sheet.jpg"), width=900)''',
-'''md:## 3. Generate with persistent GPU actors
+Image(str(nh.RESULTS / "contact_sheet.jpg"), width=900)''',
+'''md:## 3. Generate: Ray Data calls Ray Serve
 
-Each actor owns one GPU and one long-lived child process running Cosmos Transfer 2.5 in its own Python environment, so its pinned PyTorch and CUDA stack never conflicts with the driver. The model loads once per actor and serves every request sent to that GPU.
-
-A scheduler built on `ray.wait` keeps one request in flight per actor and dispatches the next one as soon as an actor is free. It retries infrastructure failures on a replacement actor, never retries a guardrail block, validates each output and writes a record per request, so an interrupted run resumes from the last completed request.
+One Ray Data pipeline runs the whole batch job:
 
 ```python
-while pending or in_flight:
-    done, _ = ray.wait(list(in_flight), num_returns=1, timeout=5.0)
-    for ref in done:
-        i, req, t0 = in_flight.pop(ref)
-        record(req, ray.get(ref))
-        free.append(i)
-    while free and pending:
-        i, req = free.popleft(), pending.popleft()
-        in_flight[actors[i].generate.remote(req)] = (i, req, time.time())
-```''',
-'''if USE_GPUS:
-    from offroad_ray.cli import _catalog
-    from offroad_ray.inference.scheduler import build_requests, run_pool
-    ns = str(cfg.paths.runs_dir / cfg.name / "main")
-    requests = build_requests(cfg, _catalog(cfg), ns)
-    summary = run_pool(cfg, requests, ns, num_actors=cfg.scheduler.num_actors, resume=True)
-    manifest = nh.read_jsonl(Path(ns) / "manifest.jsonl")
-else:
-    manifest = nh.read_jsonl(nh.RESULTS / "main" / "manifest.jsonl")   # 24 clips x 4 conditions x 3 seeds
-    summary = nh.read_json(nh.RESULTS / "main" / "pool_summary.json")
+(ray.data.read_parquet("videos.parquet")        # one row per video to generate
+    .repartition(target_num_rows_per_block=len(variants), strict=True)   # one block per clip, to prepare it once
+    .map_batches(prepare, num_cpus=2, ...)
+    .repartition(target_num_rows_per_block=1)   # one block per video, so no video waits for another
+    .map(GenerateOnServe, ...)                  # sends each video to Ray Serve, uses no GPU
+    .map(score, num_cpus=2)
+    .write_parquet("results"))
+```
 
-print(f"{len(manifest)} requests, {summary['wall_s']:.0f} s wall on {summary['num_actors']} GPUs")
-manifest["status"].value_counts()''',
-'''md:The 4 denoising steps account for most of each request, so throughput scales with the number of GPUs working in parallel:''',
-'''nh.stage_table(manifest)''',
+* **No waiting in Ray Data.** Up to 500 videos wait on Ray Serve at once, and Serve hands the next one to whichever GPU is free.
+* **Fewer or more GPUs.** Serve scales between 1 replica and `max_gpus`. If a GPU is taken away, the pipeline sends the lost request to another replica.
+* **Resume.** Ray Data checkpoints finished videos, so running the pipeline again only does what is missing.
+
+The full code is in [offroad_ray/pipeline.py](offroad_ray/pipeline.py). With `USE_GPUS = True`, the next cell prepares 1 clip, generates 2 conditions and scores them. It needs the raw footage (`python scripts/setup_data.py --with-raw`).''',
+'''if USE_GPUS:
+    from offroad_ray.pipeline import run_pipeline
+    out_dir = cfg.paths.runs_dir / cfg.name / "pipeline"
+    run_pipeline(cfg, str(out_dir), max_gpus=cfg.serve.max_gpus)
+    display(pd.read_parquet(out_dir / "results")[["condition", "seed", "status", "edge_f1", "output_path"]])''',
+'''md:### Results''',
 '''md:One generated frame per condition, from the same real clip and edge map:''',
 '''nh.show_conditions("5d20270fcc", ["golden_hour_glare", "night_rain", "autumn", "blue_hour_dusk", "blizzard_whiteout"])''',
 '''md:Across the clip, the generated video follows the real vehicle motion frame by frame:''',
 '''sid = "5d20270fcc"
 nh.show_strip([nh.MEDIA / sid / "src.mp4", nh.MEDIA / sid / "autumn.mp4", nh.MEDIA / sid / "night_rain.mp4"],
               ["real", "autumn", "night rain"])''',
-'''md:## 4. Scaling from 1 to 8 GPUs
-
-The same 24 requests ran on 1, 2, 4 and 8 actors. The median request time stays flat, so actors do not slow each other down. End-to-end speedup is lower because every actor first loads the model (about 106 seconds), which only 3 requests per actor amortize in the 8-actor case.''',
-'''scaling = nh.scaling_frame()
-scaling''',
-'''nh.plot_scaling(scaling)''',
-'''nh.plot_timeline("a8")''',
 '''md:## Next
 
 * [02_quality_and_review.ipynb](02_quality_and_review.ipynb) scores the outputs with a Ray Data pass on CPU.
-* [03_serve.ipynb](03_serve.ipynb) puts the same actors behind an interactive Ray Serve application.''',
+* [03_serve.ipynb](03_serve.ipynb) puts the same model behind an interactive Ray Serve application.''',
 ]
 
 NB02 = [
 '''md:# 02: Score outputs with Ray Data
 
-Generated video needs checking at scale. This notebook runs the quality pass live on CPU over the bundled outputs, then compares it with the stored results of the full 288-clip run.
+Generated video needs checking at scale. This notebook runs the quality pass live on CPU over 90 sample outputs.
 
 * **Edge F1** compares the edges of each output with those of the source clip within 2 pixels and measures how much of the original structure is preserved.
 * **Temporal checks** look for blank frames, frozen frames and sudden jumps.
@@ -179,11 +138,6 @@ ds = ray.data.from_items(rows, override_num_blocks=len(rows))
 metrics = ds.map(compute_output_metrics, num_cpus=1).to_pandas()
 scored = pd.DataFrame(rows).merge(metrics, on="request_id")
 scored.groupby("condition")[["edge_f1", "frozen_frames", "blank_frames"]].mean().round(3).sort_values("edge_f1")''',
-'''md:The bundled videos are re-encoded copies, so values differ slightly from the originals. The full run scored the original outputs, 72 per condition:''',
-'''full = pd.read_csv(nh.RESULTS / "main" / "quality" / "condition_summary.csv")
-full = full.rename(columns={"count()": "outputs", "mean(edge_f1)": "edge_f1", "mean(delta_luma)": "change_in_brightness",
-                            "sum(blank_frames)": "blank_frames"})
-full[["condition", "outputs", "edge_f1", "change_in_brightness", "blank_frames"]].round(3).sort_values("edge_f1")''',
 '''md:## Measuring color on dark frames
 
 HSV saturation is normalized by brightness, so it rises sharply on dark night frames even when the frame holds no more color. CIELAB chroma does not depend on brightness. On this drive, the night version measures far higher in HSV saturation while its CIELAB chroma stays close to the real clip; golden hour adds real color and rises in both:''',
@@ -204,23 +158,12 @@ def color_stats(path):
 sid = "5d20270fcc"
 pd.DataFrame({c: color_stats(nh.MEDIA / sid / f"{c}.mp4") for c in ("src", "night", "golden_hour_glare")}).T''',
 '''md:Over the full run (24 source clips and 96 outputs, every 8th frame), the same comparison:''',
-'''sat = nh.read_json(nh.RESULTS / "main" / "quality" / "saturation_check.json")["by_condition"]
+'''sat = nh.read_json(nh.RESULTS / "saturation_check.json")["by_condition"]
 pd.DataFrame(sat).T.rename(columns={"hsv_s": "HSV saturation", "lab_chroma": "CIELAB chroma",
                                     "v_mean": "brightness"})[["brightness", "HSV saturation", "CIELAB chroma"]]''',
-'''md:## An automated judge, and its limits
+'''md:## A failure case
 
-The study also asked a vision-language model, Cosmos-Reason1-7B, to rate every clip without telling it the requested condition. Its scores were useful to rank showcase candidates, but it is weak evidence: it labeled most rain clips "overcast". Use human review for any claim about realism.''',
-'''judge = nh.read_json(nh.RESULTS / "judge" / "main" / "summary.json")
-pd.DataFrame(judge["by_set_condition"]).query("set == 'main'")[
-    ["requested_condition", "n", "photorealism", "temporal_stability", "physical_plausibility", "condition_match"]]''',
-'''md:## Failure cases
-
-Automatic flags point to clips for manual review. In the full run, all 6 flags were frozen frames from one slow-moving source clip, which already repeats frames because 10 Hz footage is stretched to 16 fps.''',
-'''qt = pd.read_parquet(nh.RESULTS / "main" / "quality" / "quality_table.parquet")
-flagged = qt[qt["auto_flags"].fillna("") != ""]
-print(f"{len(flagged)} of {len(qt)} outputs flagged")
-flagged[["clip_id", "condition", "seed", "auto_flags", "frozen_frames", "source_frozen_frames"]]''',
-'''md:The lowest-scoring output of the study: wildfire smoke, where the sun disc dissolves and smoke appears and vanishes between frames.''',
+Automatic scores do not replace a human look. In this wildfire smoke output, the sun disc dissolves and smoke appears and vanishes between frames.''',
 '''sid = "833f53f9d2"
 nh.show_strip([nh.MEDIA / sid / "src.mp4", nh.MEDIA / sid / "wildfire_smoke.mp4"], ["real", "wildfire smoke"])''',
 ]
@@ -230,17 +173,19 @@ NB03 = [
 
 This notebook deploys the interactive application: pick a real drive, choose a condition, and Cosmos Transfer 2.5 generates it on a GPU.
 
-* **`Painter`**: 1 GPU per replica, `max_ongoing_requests=1`. Wraps the same actor class as the batch pipeline, so the model loads once per replica.
+* **`Painter`**: 1 GPU per replica, `max_ongoing_requests=1`. Wraps the same engine class as the batch pipeline, so the model loads once per replica.
 * **`PaintAPI`**: a FastAPI front end on CPU. It serves the page and a job API: `POST /api/paint` returns job IDs at once and the browser polls for progress.
 * **Scene affinity**: scene IDs are passed as multiplexed model IDs, so Serve sends repeat requests for a drive to a replica that has already encoded it.
 
-With `USE_GPUS = False` the application runs in **replay mode**: a CPU `ReplayPainter` returns stored guardrails-on outputs for the preset conditions, so you can try the whole application, including routing and the UI, without GPUs.''',
+With `USE_GPUS = False` the application runs in **replay mode**: a CPU `ReplayPainter` returns stored guardrails-on outputs for the preset conditions, so you can try the whole application, including routing and the UI, without GPUs.
+
+With `USE_GPUS = True` it shows every clip prepared from `configs/main.yaml`, so run `fetch` and `prepare` with that config first (13.4 GB of footage), and set `PAINT_REPLICAS` to the number of GPUs you have (default 8).''',
 SETUP,
 '''md:```python
 @serve.deployment(max_ongoing_requests=1, ray_actor_options={"num_gpus": 1, "num_cpus": 4})
 class Painter:
     def __init__(self, settings):
-        self.engine = CosmosActor(idx, settings)          # same engine as the batch pipeline
+        self.engine = CosmosEngine(idx, settings)         # same engine as the batch pipeline
 
     @serve.multiplexed(max_num_models_per_replica=12)
     async def _scene(self, scene_id): return scene_id
@@ -262,11 +207,11 @@ logging.getLogger("ray.serve").setLevel(logging.WARNING)
 ROUTE = os.environ.get("PAINT_ROUTE", "/")
 APP_NAME = os.environ.get("PAINT_APP", "paint")
 init_ray(log_to_driver=False)   # keep replica request logs out of the notebook
-serve.run(build_app(use_gpus=USE_GPUS, replicas=8 if USE_GPUS else 4), name=APP_NAME, route_prefix=ROUTE)
+serve.run(build_app(use_gpus=USE_GPUS, replicas=int(os.environ.get("PAINT_REPLICAS", "8"))), name=APP_NAME, route_prefix=ROUTE)
 print(serve.status().applications[APP_NAME].status)''',
 '''md:## Call the API
 
-Send one preset condition to three drives, then poll the jobs until they finish. In GPU mode each clip takes about 80 seconds and all three run in parallel; in replay mode they return after a few seconds.''',
+Send one preset condition to three drives, then poll the jobs until they finish. In GPU mode each clip takes about 80 seconds on an A100, one per GPU at a time; in replay mode they return after a few seconds.''',
 '''import time, requests
 
 BASE = "http://localhost:8000" + ROUTE.rstrip("/")
@@ -301,7 +246,7 @@ anyscale service deploy -f jobs/service.yaml     # prints a URL to share
 anyscale service terminate -n cosmos-video-augmentation
 ```
 
-The Service runs on its own cluster, with 8 A100 replicas in GPU mode. It keeps its GPUs until you terminate it. Anyone with the URL can submit generation requests, so keep the guardrails on and share the URL only with your audience.''',
+The Service runs on its own cluster with 8 A100 GPUs, and needs the same prepared clips and weights in shared storage. It keeps its GPUs until you terminate it. Anyone with the URL can submit generation requests, so keep the guardrails on and share the URL only with your audience.''',
 '''md:## Clean up''',
 '''serve.delete(APP_NAME)
 print("application deleted")''',

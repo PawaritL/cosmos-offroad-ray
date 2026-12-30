@@ -1,0 +1,144 @@
+"""Augment driving clips with one streaming Ray Data pipeline that calls Ray Serve.
+
+    read -> prepare (CPU) -> generate (GPU, on Ray Serve) -> score (CPU) -> write
+
+One row is one video to generate. Each row is sent to Ray Serve as soon as its clip is
+prepared, and never waits for another video. Ray Data checkpoints finished videos, so
+rerunning the same command resumes. Ray Serve owns the GPUs: it scales between 1 and ``max_gpus``
+replicas, so the job keeps going when GPUs are taken away and grows when they return.
+"""
+import asyncio
+import os
+import shutil
+from contextlib import suppress
+from itertools import product
+from pathlib import Path
+
+import pandas as pd
+import ray
+from ray import serve
+from ray.data.checkpoint import CheckpointConfig
+from ray.exceptions import RayActorError
+
+from offroad_ray.dataset.clips import spread_across_runs
+from offroad_ray.inference.engine import ChildFailure, CosmosEngine
+from offroad_ray.inference.requests import build_request, engine_settings
+from offroad_ray.preprocessing import plan_clips, prepare_clip, run_rows
+from offroad_ray.quality.metrics import compute_output_metrics
+
+APP = "cosmos"
+# Videos waiting on Ray Serve at once. Keep it well above the number of GPUs, so that every GPU always
+# has a next video and Serve sees enough demand to scale up. Higher adds no speed, only idle threads.
+MAX_WAITING = 500
+# Tries per video when its GPU node is lost, e.g. preempted by a higher-priority workload.
+MAX_ATTEMPTS = 5
+
+
+# ---------------------------------------------------------------- Ray Serve
+@serve.deployment(max_ongoing_requests=1, graceful_shutdown_timeout_s=900)
+class CosmosGenerator:
+    """One GPU with Cosmos loaded."""
+
+    def __init__(self, settings: dict):
+        self.engine = CosmosEngine(os.getpid(), settings)
+
+    async def generate(self, request: dict) -> dict:
+        try:
+            return await asyncio.to_thread(self.engine.generate, request)
+        except ChildFailure:
+            os._exit(1)  # Cosmos crashed: exit, so Serve starts a fresh replica
+
+
+# ----------------------------------------------------------------- Ray Data
+def prepare(videos: pd.DataFrame) -> pd.DataFrame:
+    """Prepare each source clip once, however many videos are generated from it."""
+    clips = []
+    for _, rows in videos.groupby("clip_id"):
+        clip = prepare_clip(rows.to_dict("records")[0])
+        if clip["status"] != "ok":
+            raise RuntimeError(f"{clip['clip_id']}: {clip['error']}")
+        clips.append(clip)
+    return videos[["video_id", "clip_id", "condition", "seed", "control_weight"]].merge(pd.DataFrame(clips), on="clip_id")
+
+
+class GenerateOnServe:
+    """Sends one video to Ray Serve and waits for it. Uses no GPU."""
+
+    def __init__(self, cfg, out_dir: str):
+        self.cfg, self.out_dir = cfg, out_dir
+        self.cosmos = serve.get_app_handle(APP)
+
+    async def __call__(self, video: dict) -> dict:
+        request = build_request(self.cfg, video, self.out_dir)
+        for _ in range(MAX_ATTEMPTS):
+            try:
+                result = await self.cosmos.generate.remote(request)
+            except RayActorError:
+                continue  # the replica was lost, e.g. its node was preempted: try another one
+            if result["status"] == "generation_failure":
+                raise RuntimeError(f"{video['video_id']}: {result['error']}")  # not checkpointed, so a rerun retries it
+            return {**video, "generation_status": result["status"], "output_path": result.get("output_path") or ""}
+        raise RuntimeError(f"{video['video_id']}: lost {MAX_ATTEMPTS} replicas in a row")
+
+
+def score(video: dict) -> dict:
+    """Edge F1: how well the output keeps the structure of its source clip."""
+    metrics = compute_output_metrics({"request_id": video["video_id"], "status": video["generation_status"],
+                                      "output_path": video["output_path"], "clip_path": video["clip_path"]})
+    return {"video_id": video["video_id"], "clip_id": video["clip_id"], "condition": video["condition"],
+            "seed": video["seed"], "status": video["generation_status"], "output_path": video["output_path"],
+            "edge_f1": float(metrics.get("edge_f1", "nan"))}
+
+
+def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    # One row per video: clip x condition x seed x control weight (metadata only).
+    clips = [c for run in run_rows(cfg) for c in plan_clips(run) if c["clip_index"] >= 0]
+    clips = spread_across_runs(clips, cfg.max_clips or len(clips))
+    g = cfg.generation
+    variants = list(product([c.name for c in g.conditions], g.seeds, g.control_weights))
+    videos = [{**clip, "video_id": f"{clip['clip_id']}__{condition}__s{seed}__w{weight}",
+               "condition": condition, "seed": seed, "control_weight": weight}
+              for clip in clips for condition, seed, weight in variants]
+    pd.DataFrame(videos).to_parquet(out / "videos.parquet")
+
+    ctx = ray.data.DataContext.get_current()
+    ctx.checkpoint_config = CheckpointConfig(
+        id_column="video_id", checkpoint_path=str(out / "checkpoint"), delete_checkpoint_on_success=False)
+    ctx.max_errored_blocks = len(clips) // 10  # skip a few bad clips or videos; the next run retries them
+
+    this_node = {"ray.io/node-id": ray.get_runtime_context().get_node_id()}
+
+    if APP in serve.status().applications:  # left over from a run that was killed
+        with suppress(TimeoutError):
+            serve.delete(APP)
+
+    try:
+        serve.run(
+            CosmosGenerator.options(
+                ray_actor_options={"num_gpus": 1, "num_cpus": cfg.serve.cpus_per_replica},
+                autoscaling_config={"min_replicas": 1, "max_replicas": max_gpus, "target_ongoing_requests": 1},
+            ).bind(engine_settings(cfg, out_dir, hf_offline=True)),
+            name=APP, route_prefix=None)
+
+        (ray.data.read_parquet(str(out / "videos.parquet"))
+            .repartition(target_num_rows_per_block=len(variants), strict=True)  # one block per clip, to prepare it once
+            .map_batches(prepare, batch_size=None, batch_format="pandas", num_cpus=2, concurrency=16)
+            .repartition(target_num_rows_per_block=1)  # one block per video, so no video waits for another
+            .map(GenerateOnServe, fn_constructor_args=(cfg, out_dir),
+                 # One lightweight Ray Data actor (no GPU) that simply dispatches requests to Ray Serve.
+                 # By default an actor handles one video at a time, which would keep only one GPU busy.
+                 # max_concurrent_calls_per_actor lets it have many videos waiting on Serve at once.
+                 compute=ray.data.ActorPoolStrategy(size=1, max_concurrent_calls_per_actor=MAX_WAITING),
+                 num_cpus=0, label_selector=this_node)  # not on a GPU node that may be preempted
+            .map(score, num_cpus=2)
+            .write_parquet(str(out / "results")))
+    finally:
+        with suppress(TimeoutError):  # a replica that is still loading takes longer to stop
+            serve.delete(APP)  # release the GPUs
+        shutil.rmtree(out / ".attempts", ignore_errors=True)  # unfinished videos
+
+    done = len(pd.read_parquet(out / "results", columns=["video_id"]))
+    print(f"{done} of {len(videos)} videos finished -> {out / 'results'}")

@@ -4,7 +4,9 @@
 import argparse, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 import ray
-ROOT = Path("/mnt/cluster_storage/cosmos-offroad"); SRC = ROOT / "src/cosmos-transfer2.5-45c6f0fb4c21"
+# /mnt/shared_storage is optional: some Kubernetes clouds only have /mnt/cluster_storage.
+STORAGE = next(p for p in map(Path, ("/mnt/shared_storage", "/mnt/cluster_storage")) if p.is_dir())
+ROOT = STORAGE / "cosmos-offroad"; SRC = ROOT / "src/cosmos-transfer2.5-45c6f0fb4c21"
 PY = ROOT / "envs/ct25-v1.5.4-45c6f0fb-cu130-py3.13/venv/bin/python"
 CU = PY.parents[1] / "lib/python3.13/site-packages/nvidia/cu13"   # CUDA libraries of the environment
 

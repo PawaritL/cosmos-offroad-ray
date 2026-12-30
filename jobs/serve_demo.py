@@ -4,10 +4,7 @@
   .venv/bin/python jobs/serve_demo.py down
   .venv/bin/python jobs/serve_demo.py status
 
-Guardrails are OFF by default (demo only; the namespace runs/serve_demo/* is never
-evaluated). GPU time is booked by the API's heartbeat; ``up`` refuses to start when
-the GPU-phase budget has less than --min-left-h remaining, and the API refuses new
-jobs once the limit is reached. ``down`` always works.
+Guardrails are off unless you pass --guardrails.
 """
 from __future__ import annotations
 
@@ -22,9 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from offroad_ray.cli import _catalog  # noqa: E402
 from offroad_ray.config import load_config  # noqa: E402
-from offroad_ray.inference.scheduler import actor_settings  # noqa: E402
+from offroad_ray.inference.requests import engine_settings  # noqa: E402
 from offroad_ray.ray_env import init_ray, runtime_env  # noqa: E402
-from offroad_ray.reporting.benchmark import budget_status  # noqa: E402
 
 APP = "paint"
 
@@ -54,18 +50,13 @@ def build_scenes(cfg, thumbs: Path) -> list[dict]:
 
 
 def up(a) -> int:
-    b = budget_status()
-    used, limit = b["gpu_phase_wall_time_h"]["used"], b["gpu_phase_wall_time_h"]["limit"]
-    if limit - used < a.min_left_h:
-        print(f"refusing: GPU-phase budget {used:.2f} of {limit} h used; less than {a.min_left_h} h left")
-        return 2
     cfg = load_config("configs/main.yaml")
     root = Path(cfg.paths.root) / "runs" / "serve_demo"
     session = time.strftime("s%Y%m%d_%H%M%S")
     ns = root / session
     ns.mkdir(parents=True, exist_ok=True)
     scenes = build_scenes(cfg, root / "thumbs")
-    settings = actor_settings(cfg, str(ns), hf_offline=True)
+    settings = engine_settings(cfg, str(ns), hf_offline=True)
     settings["guardrails"] = bool(a.guardrails)
     settings["request_timeout_s"] = 1800
     settings["engine_options"] = {"encode_cache": True, "encode_cache_verify": False,  # verified exact (max diff 0.0, 16 hits, s20261119_153944)
@@ -73,7 +64,7 @@ def up(a) -> int:
     tag = f"g{int(a.guardrails)}c{int(a.compile)}"  # encode cache is exact (verified), so not in the tag
     meta = {"t0": time.time(), "replicas": a.replicas, "guardrails": bool(a.guardrails), "tag": tag,
             "session": session, "expected_s": a.expected_s,
-            "ui_html": (Path(__file__).resolve().parents[1] / "src/offroad_ray/serve/ui.html").read_text(), "gpu_limit_h": limit, "attempt_limit": b["generation_attempts"]["limit"], "compile": a.compile}
+            "ui_html": (Path(__file__).resolve().parents[1] / "src/offroad_ray/serve/ui.html").read_text(), "compile": a.compile}
 
     ray = init_ray()
     from ray import serve
@@ -166,7 +157,6 @@ def main() -> int:
     p.add_argument("--compile", action="store_true")
     p.add_argument("--autoscale", action="store_true")
     p.add_argument("--expected-s", type=float, default=75.0)
-    p.add_argument("--min-left-h", type=float, default=0.1)
     a = p.parse_args()
     return {"up": up, "down": down, "status": status, "ui": ui_only}[a.cmd](a)
 

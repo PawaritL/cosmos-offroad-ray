@@ -3,7 +3,7 @@
 Two tiers, composed with ``.bind()``:
 
 * ``Painter`` (1 GPU per replica, ``max_ongoing_requests=1``) owns one persistent Cosmos
-  Transfer 2.5 subprocess through ``CosmosActor``, the same class the batch pipeline uses,
+  Transfer 2.5 subprocess through ``CosmosEngine``, the same class the batch pipeline uses,
   so the model loads once per replica. ``ReplayPainter`` has the same interface and runs on
   CPU: it returns stored outputs for the preset conditions, so the whole application can
   be tried without GPUs.
@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import shutil
 import time
 import uuid
@@ -66,9 +67,9 @@ def load_presets(config_dir: str | Path) -> list[dict]:
                   health_check_period_s=30, health_check_timeout_s=120, graceful_shutdown_timeout_s=120)
 class Painter:
     def __init__(self, settings: dict):
-        from offroad_ray.inference.actor import CosmosActor
+        from offroad_ray.inference.engine import CosmosEngine
         idx = abs(hash(serve.get_replica_context().replica_id.unique_id)) % 10_000
-        self.engine = CosmosActor(idx, settings)
+        self.engine = CosmosEngine(idx, settings)
         self.info = self.engine.info()
         self.served = 0
 
@@ -121,6 +122,11 @@ class ReplayPainter:
 
 
 # ----------------------------------------------------------------- API tier
+# How long to wait for a finished video that another node wrote to shared storage.
+FILE_TIMEOUT_S = 30
+FILE_POLL_S = 1  # how often to look for it
+
+
 class PaintIn(BaseModel):
     prompt: str
     scenes: list[str]
@@ -269,6 +275,11 @@ class PaintAPI:
             job["t_start"] = job["t_start"] or job["t_end"] - (rec.get("replica_wall_s") or 0)
             job["seconds"] = rec.get("replica_wall_s")
             if rec.get("status") == "generated_unreviewed":
+                video = self.gallery / "outputs" / job["request_id"] / "output.mp4"
+                async with asyncio.timeout(FILE_TIMEOUT_S):  # the job fails if the file never shows up
+                    while not video.exists():
+                        await asyncio.sleep(FILE_POLL_S)
+                        os.scandir(video.parents[1]).close()  # opening the folder refreshes this node's cached view
                 job["status"] = "done"
                 self.durations.append(rec["replica_wall_s"])
             else:
@@ -284,11 +295,11 @@ class PaintAPI:
 
 
 # ----------------------------------------------------------------- assembly
-def bundle_scenes(root: str | Path) -> list[dict]:
-    """The 9 showcase drives shipped in the data bundle (replay mode)."""
+def sample_scenes(root: str | Path) -> list[dict]:
+    """The 9 showcase drives of the sample videos (replay mode)."""
     root = Path(root)
     idx = json.loads((root / "media" / "index.json").read_text())
-    return [{"scene_id": sid, "label": s["label"], "run_id": s["run_id"], "clip_sha256": s["clip_sha256"],
+    return [{"scene_id": sid, "label": s["label"], "run_id": s["run_id"], "clip_sha256": sid,
              "clip_path": str(root / "media" / sid / "src.mp4"), "thumb_path": str(root / "media" / sid / "thumb.jpg")}
             for sid, s in idx["scenes"].items()]
 
@@ -326,11 +337,11 @@ def build_app(*, use_gpus: bool, replicas: int = 8, guardrails: bool = True, roo
             "tag": f"g{int(guardrails)}", "expected_s": 80.0 if use_gpus else 3.0}
     if use_gpus:
         from offroad_ray.config import load_config
-        from offroad_ray.inference.scheduler import actor_settings
+        from offroad_ray.inference.requests import engine_settings
         cfg = load_config(template_dir / config_path)
         ns = root / "serve" / time.strftime("s%Y%m%d_%H%M%S")
         (ns / "logs").mkdir(parents=True, exist_ok=True)
-        settings = actor_settings(cfg, str(ns), hf_offline=True)
+        settings = engine_settings(cfg, str(ns), hf_offline=True)
         settings.update(guardrails=guardrails, request_timeout_s=1800,
                         engine_options={"encode_cache": True, "encode_cache_verify": False})
         painter = Painter.options(num_replicas=replicas).bind(settings)
@@ -338,5 +349,5 @@ def build_app(*, use_gpus: bool, replicas: int = 8, guardrails: bool = True, roo
     else:
         painter = ReplayPainter.options(num_replicas=min(replicas, 4)).bind(str(root / "media"))
         meta["replicas"] = min(replicas, 4)
-        scenes = bundle_scenes(root)
+        scenes = sample_scenes(root)
     return PaintAPI.bind(painter, scenes, meta)
