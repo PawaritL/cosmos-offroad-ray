@@ -32,3 +32,4 @@ if __name__ == "__main__":
         for i in json.load(open(OUT))["items"]:
             print(("PASS " if i["ok"] else "FAIL ") + i["repo"], round(i.get("bytes", 0) / 1e9, 2), "GB",
                   i.get("seconds", ""), i.get("error", ""))
+    sys.exit(r["rc"])

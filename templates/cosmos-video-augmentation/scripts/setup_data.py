@@ -70,7 +70,7 @@ def get_weights(root: Path) -> None:
     env_root = os.environ.get("COSMOS_ENV_ROOT", str(root))
     subprocess.run(["bash", str(HERE / "scripts" / "build_cosmos_env.sh")], env={**os.environ, "OFFROAD_ROOT": env_root}, check=True)
     s = engine_settings(cfg, str(root / "runs" / "_setup"), hf_offline=False)
-    env = {**os.environ, "HF_HOME": str(cfg.paths.hf_home), "HF_HUB_ENABLE_HF_TRANSFER": "1"}
+    env = {**os.environ, "HF_HOME": str(cfg.paths.hf_home)}
     out = root / "weights_manifest.json"
     print(f"weights: staging into {cfg.paths.hf_home} (about 40 GB, 10 to 20 minutes)")
     subprocess.run([s["cosmos_python"], str(HERE / "offroad_ray" / "stage_checkpoints.py"), str(out)], env=env, check=True)

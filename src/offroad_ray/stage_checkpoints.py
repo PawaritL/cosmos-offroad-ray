@@ -62,6 +62,9 @@ def main(out):
     res["all_ok"] = all(i["ok"] for i in res["items"])
     json.dump(res, open(out, "w"), indent=1)
     print(json.dumps(res))
+    failed = [f"{i['repo']}: {i['error']}" for i in res["items"] if not i["ok"]]
+    if failed:
+        sys.exit("Some checkpoints were not downloaded:\n" + "\n".join(failed))
 
 
 if __name__ == "__main__":
