@@ -8,7 +8,7 @@ OUT = Path(__file__).resolve().parents[1] / "images" / "architecture.png"
 C = {"data": "#e8f1fb", "data_e": "#2b7bd6", "serve": "#eaf6ee",
      "serve_e": "#2e9a55", "store": "#f2f2f2", "store_e": "#8a8a8a", "text": "#1b1f24", "muted": "#5d6673"}
 
-fig, ax = plt.subplots(figsize=(13, 6.6), dpi=150)
+fig, ax = plt.subplots(figsize=(13, 6.6), dpi=300)
 ax.set_xlim(0, 130); ax.set_ylim(0, 66); ax.axis("off")
 
 

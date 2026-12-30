@@ -6,8 +6,11 @@ import os
 from pathlib import Path
 
 import numpy as np
+from matplotlib_inline.backend_inline import set_matplotlib_formats
 
 from offroad_ray.config import DEFAULT_ROOT
+
+set_matplotlib_formats("jpeg", pil_kwargs={"quality": 92})   # sharp figures without very large notebooks
 
 ROOT = Path(DEFAULT_ROOT)
 MEDIA = ROOT / "media"
@@ -51,12 +54,12 @@ def frames_at(path: str | Path, times=(0.4, 2.9, 5.4), width: int = 512) -> list
     return out
 
 
-def show_conditions(scene_id: str, conditions: list[str], t: float = 2.9, cols: int = 3, width: int = 512):
+def show_conditions(scene_id: str, conditions: list[str], t: float = 2.9, cols: int = 3, width: int = 1024):
     """One frame (same timestamp) from the real clip and each generated condition."""
     import matplotlib.pyplot as plt
     items = ["src", *conditions]
     rows = (len(items) + cols - 1) // cols
-    fig, axes = plt.subplots(rows, cols, figsize=(cols * 4.6, rows * 2.6))
+    fig, axes = plt.subplots(rows, cols, figsize=(cols * 4.6, rows * 2.6), dpi=200)
     for ax in np.ravel(axes):
         ax.axis("off")
     for ax, c in zip(np.ravel(axes), items):
@@ -67,10 +70,11 @@ def show_conditions(scene_id: str, conditions: list[str], t: float = 2.9, cols: 
     plt.show()
 
 
-def show_strip(paths: list[str | Path], labels: list[str], times=(0.4, 2.9, 5.4), width: int = 384):
+def show_strip(paths: list[str | Path], labels: list[str], times=(0.4, 2.9, 5.4), width: int = 1024):
     """Each row is a video, each column a timestamp: shows that motion is kept over the clip."""
     import matplotlib.pyplot as plt
-    fig, axes = plt.subplots(len(paths), len(times), figsize=(len(times) * 3.6, len(paths) * 2.0), squeeze=False)
+    fig, axes = plt.subplots(len(paths), len(times), figsize=(len(times) * 3.6, len(paths) * 2.0),
+                             dpi=200, squeeze=False)
     for r, (p, lab) in enumerate(zip(paths, labels)):
         for c, f in enumerate(frames_at(p, times, width)):
             axes[r][c].imshow(f)

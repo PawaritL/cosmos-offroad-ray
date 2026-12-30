@@ -8,7 +8,7 @@ Video generation for physical AI with Ray and NVIDIA Cosmos Transfer 2.5
 
 [**Interactive replay**](https://paint-the-trail.pages.dev/replay/) · [Getting started](#getting-started) · [RC car study](#rc-car-study-same-drive-9-new-places)
 
-<img src="docs/media/hero.gif" width="720" alt="One real 5.8 s drive followed by Cosmos Transfer 2.5 outputs for golden hour, night rain, autumn, blue hour, blizzard and rain">
+<img src="docs/media/hero.gif" width="560" alt="One real 5.8 s drive followed by Cosmos Transfer 2.5 outputs for golden hour, night rain, autumn, blue hour, blizzard and rain">
 
 </div>
 
@@ -37,7 +37,7 @@ for a new video. The edges keep the geometry; the text prompt sets light, weathe
 All results use the Cosmos guardrails (text and video).
 
 <p align="center">
-  <img src="docs/media/four_worlds.gif" width="720" alt="Golden hour, night rain, autumn and blizzard from the same recording and edge map">
+  <img src="docs/media/four_worlds.gif" width="560" alt="Golden hour, night rain, autumn and blizzard from the same recording and edge map">
   <br><sub>Golden hour, night rain, autumn and blizzard, generated from the same recording and edge map.</sub>
 </p>
 
@@ -47,7 +47,7 @@ All results use the Cosmos guardrails (text and video).
 </p>
 
 <p align="center">
-  <img src="docs/media/nine_drives_night_rain.gif" width="720" alt="The night rain prompt applied to nine different drives">
+  <img src="docs/media/nine_drives_night_rain.gif" width="600" alt="The night rain prompt applied to nine different drives">
   <br><sub>The same night rain prompt on nine drives. Headlight falloff and wet ground follow each trail's layout.</sub>
 </p>
 
@@ -60,7 +60,7 @@ All results use the Cosmos guardrails (text and video).
 - **The interactive app** reuses the same engine behind FastAPI and sends repeat requests for a drive to the replica that already has it cached.
 
 <p align="center">
-  <img src="docs/media/serve_app.gif" width="720" alt="Screen recording of the Ray Serve application generating 8 drives on 8 GPUs">
+  <img src="docs/media/serve_app.gif" width="560" alt="Screen recording of the Ray Serve application generating 8 drives on 8 GPUs">
   <br><sub>Interactive Ray Serve application: a drive and condition are selected, then 8 drives are generated in parallel on 8 GPUs (playback accelerated).</sub>
 </p>
 
@@ -70,7 +70,7 @@ The Anyscale Robotics Lab converted a Traxxas Sledge, a 1/8-scale RC car, into a
 6.2-second segment of a drive through the office and generates the same drive in nine new places.
 
 <p align="center">
-  <img src="docs/media/rc_original_and_depth.gif" width="840" alt="The original office drive on the left and its depth map on the right">
+  <img src="docs/media/rc_original_and_depth.gif" width="800" alt="The original office drive on the left and its depth map on the right">
   <br><sub>Input: the original office drive, and the depth map that guides every generated video.</sub>
 </p>
 
