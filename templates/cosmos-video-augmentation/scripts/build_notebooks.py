@@ -37,7 +37,7 @@ This notebook covers the batch side of the workflow:
 3. **Generation**: a Ray Data pipeline that calls NVIDIA Cosmos Transfer 2.5 on Ray Serve.
 4. **Scaling**: the same 24 requests on 1, 2, 4 and 8 GPUs.
 
-With `USE_GPUS = False` (the default) every cell runs on CPU and reads stored results from the data bundle. Set `USE_GPUS = True` to generate live.''',
+With `USE_GPUS = False` (the default) every cell runs on CPU with sample videos and stored results. Set `USE_GPUS = True` to generate live.''',
 SETUP,
 '''md:## 1. Ray Data and Ray Serve in brief
 
@@ -69,10 +69,10 @@ if (cfg.paths.raw_dir / cfg.dataset.runs[0]).exists():
     stats = run_prepare(cfg, concurrency=4)
 else:
     print("Raw footage not downloaded: showing the stored preparation run.")
-    stats = nh.read_json(nh.RESULTS / "dataset" / "prepare_main.json")
+    stats = nh.read_json(nh.RESULTS / "prepare_main.json")
 {k: stats[k] for k in ("ok", "rows", "wall_s", "cache_hits") if k in stats}''',
 '''from IPython.display import Image
-Image(str(nh.RESULTS / "dataset" / "contact_sheet.jpg"), width=900)''',
+Image(str(nh.RESULTS / "contact_sheet.jpg"), width=900)''',
 '''md:## 3. Generate: Ray Data calls Ray Serve
 
 One Ray Data pipeline runs the whole batch job:
@@ -96,16 +96,7 @@ The full code is in [offroad_ray/pipeline.py](offroad_ray/pipeline.py). With `US
     run_pipeline(cfg, str(out_dir), max_gpus=cfg.serve.max_gpus)
     for outputs in pd.read_parquet(out_dir / "results")["outputs"]:
         display(pd.DataFrame(list(outputs)))''',
-'''md:### Results of the full run
-
-The stored results below come from the full 288-clip study.''',
-'''manifest = nh.read_jsonl(nh.RESULTS / "main" / "manifest.jsonl")   # 24 clips x 4 conditions x 3 seeds
-summary = nh.read_json(nh.RESULTS / "main" / "pool_summary.json")
-
-print(f"{len(manifest)} requests, {summary['wall_s']:.0f} s wall on {summary['num_actors']} GPUs")
-manifest["status"].value_counts()''',
-'''md:The 4 denoising steps account for most of each request, so throughput scales with the number of GPUs working in parallel:''',
-'''nh.stage_table(manifest)''',
+'''md:### Results''',
 '''md:One generated frame per condition, from the same real clip and edge map:''',
 '''nh.show_conditions("5d20270fcc", ["golden_hour_glare", "night_rain", "autumn", "blue_hour_dusk", "blizzard_whiteout"])''',
 '''md:Across the clip, the generated video follows the real vehicle motion frame by frame:''',
@@ -129,7 +120,7 @@ scaling''',
 NB02 = [
 '''md:# 02: Score outputs with Ray Data
 
-Generated video needs checking at scale. This notebook runs the quality pass live on CPU over the bundled outputs, then compares it with the stored results of the full 288-clip run.
+Generated video needs checking at scale. This notebook runs the quality pass live on CPU over 90 sample outputs.
 
 * **Edge F1** compares the edges of each output with those of the source clip within 2 pixels and measures how much of the original structure is preserved.
 * **Temporal checks** look for blank frames, frozen frames and sudden jumps.
@@ -155,11 +146,6 @@ ds = ray.data.from_items(rows, override_num_blocks=len(rows))
 metrics = ds.map(compute_output_metrics, num_cpus=1).to_pandas()
 scored = pd.DataFrame(rows).merge(metrics, on="request_id")
 scored.groupby("condition")[["edge_f1", "frozen_frames", "blank_frames"]].mean().round(3).sort_values("edge_f1")''',
-'''md:The bundled videos are re-encoded copies, so values differ slightly from the originals. The full run scored the original outputs, 72 per condition:''',
-'''full = pd.read_csv(nh.RESULTS / "main" / "quality" / "condition_summary.csv")
-full = full.rename(columns={"count()": "outputs", "mean(edge_f1)": "edge_f1", "mean(delta_luma)": "change_in_brightness",
-                            "sum(blank_frames)": "blank_frames"})
-full[["condition", "outputs", "edge_f1", "change_in_brightness", "blank_frames"]].round(3).sort_values("edge_f1")''',
 '''md:## Measuring color on dark frames
 
 HSV saturation is normalized by brightness, so it rises sharply on dark night frames even when the frame holds no more color. CIELAB chroma does not depend on brightness. On this drive, the night version measures far higher in HSV saturation while its CIELAB chroma stays close to the real clip; golden hour adds real color and rises in both:''',
@@ -180,23 +166,12 @@ def color_stats(path):
 sid = "5d20270fcc"
 pd.DataFrame({c: color_stats(nh.MEDIA / sid / f"{c}.mp4") for c in ("src", "night", "golden_hour_glare")}).T''',
 '''md:Over the full run (24 source clips and 96 outputs, every 8th frame), the same comparison:''',
-'''sat = nh.read_json(nh.RESULTS / "main" / "quality" / "saturation_check.json")["by_condition"]
+'''sat = nh.read_json(nh.RESULTS / "saturation_check.json")["by_condition"]
 pd.DataFrame(sat).T.rename(columns={"hsv_s": "HSV saturation", "lab_chroma": "CIELAB chroma",
                                     "v_mean": "brightness"})[["brightness", "HSV saturation", "CIELAB chroma"]]''',
-'''md:## An automated judge, and its limits
+'''md:## A failure case
 
-The study also asked a vision-language model, Cosmos-Reason1-7B, to rate every clip without telling it the requested condition. Its scores were useful to rank showcase candidates, but it is weak evidence: it labeled most rain clips "overcast". Use human review for any claim about realism.''',
-'''judge = nh.read_json(nh.RESULTS / "judge" / "main" / "summary.json")
-pd.DataFrame(judge["by_set_condition"]).query("set == 'main'")[
-    ["requested_condition", "n", "photorealism", "temporal_stability", "physical_plausibility", "condition_match"]]''',
-'''md:## Failure cases
-
-Automatic flags point to clips for manual review. In the full run, all 6 flags were frozen frames from one slow-moving source clip, which already repeats frames because 10 Hz footage is stretched to 16 fps.''',
-'''qt = pd.read_parquet(nh.RESULTS / "main" / "quality" / "quality_table.parquet")
-flagged = qt[qt["auto_flags"].fillna("") != ""]
-print(f"{len(flagged)} of {len(qt)} outputs flagged")
-flagged[["clip_id", "condition", "seed", "auto_flags", "frozen_frames", "source_frozen_frames"]]''',
-'''md:The lowest-scoring output of the study: wildfire smoke, where the sun disc dissolves and smoke appears and vanishes between frames.''',
+Automatic scores do not replace a human look. In this wildfire smoke output, the sun disc dissolves and smoke appears and vanishes between frames.''',
 '''sid = "833f53f9d2"
 nh.show_strip([nh.MEDIA / sid / "src.mp4", nh.MEDIA / sid / "wildfire_smoke.mp4"], ["real", "wildfire smoke"])''',
 ]

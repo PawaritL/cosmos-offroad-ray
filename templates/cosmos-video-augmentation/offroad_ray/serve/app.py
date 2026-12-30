@@ -284,11 +284,11 @@ class PaintAPI:
 
 
 # ----------------------------------------------------------------- assembly
-def bundle_scenes(root: str | Path) -> list[dict]:
-    """The 9 showcase drives shipped in the data bundle (replay mode)."""
+def sample_scenes(root: str | Path) -> list[dict]:
+    """The 9 showcase drives of the sample videos (replay mode)."""
     root = Path(root)
     idx = json.loads((root / "media" / "index.json").read_text())
-    return [{"scene_id": sid, "label": s["label"], "run_id": s["run_id"], "clip_sha256": s["clip_sha256"],
+    return [{"scene_id": sid, "label": s["label"], "run_id": s["run_id"], "clip_sha256": sid,
              "clip_path": str(root / "media" / sid / "src.mp4"), "thumb_path": str(root / "media" / sid / "thumb.jpg")}
             for sid, s in idx["scenes"].items()]
 
@@ -338,5 +338,5 @@ def build_app(*, use_gpus: bool, replicas: int = 8, guardrails: bool = True, roo
     else:
         painter = ReplayPainter.options(num_replicas=min(replicas, 4)).bind(str(root / "media"))
         meta["replicas"] = min(replicas, 4)
-        scenes = bundle_scenes(root)
+        scenes = sample_scenes(root)
     return PaintAPI.bind(painter, scenes, meta)

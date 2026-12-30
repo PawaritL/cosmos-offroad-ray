@@ -138,7 +138,7 @@ Not measured yet: the distilled edge model on H100, multi-GPU scaling on H100, a
 ## Getting started
 
 These steps run the trail study. For the RC car study, see [`rc_car/README.md`](rc_car/README.md). To explore without GPUs, open the
-[interactive replay](https://paint-the-trail.pages.dev/replay/).
+[interactive replay](https://paint-the-trail.pages.dev/replay/) or the [template notebooks](templates/cosmos-video-augmentation).
 
 **Requirements**
 

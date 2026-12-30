@@ -1,6 +1,6 @@
-"""One-time setup: download the data bundle, and optionally model weights and raw footage.
+"""One-time setup: download the sample videos, and optionally model weights and raw footage.
 
-  python scripts/setup_data.py                     # data bundle, about 350 MB (enough for every notebook on CPU)
+  python scripts/setup_data.py                     # sample videos, about 350 MB (enough for every notebook on CPU)
   python scripts/setup_data.py --with-weights      # + the Cosmos environment and model weights, about 50 GB (needs HF_TOKEN)
   python scripts/setup_data.py --with-raw          # + TartanDrive 2.0 camera archive for the quickstart drive, about 1.5 GB
 
@@ -10,49 +10,54 @@ or /mnt/cluster_storage/... if there is no shared storage), which every node can
 from __future__ import annotations
 
 import argparse
+import json
 import os
-import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 from offroad_ray.config import DEFAULT_ROOT, load_config  # noqa: E402
 
-# Public location of the bundle built by scripts/make_bundle.py. Override with COSMOS_BUNDLE_URL.
-BUNDLE_URL = os.environ.get("COSMOS_BUNDLE_URL", "https://REPLACE-WITH-PUBLIC-BUCKET/cosmos-video-augmentation/bundle-v1.tar")
+# The published results of the study: 9 drives in 10 conditions, each with its source clip.
+SAMPLES_URL = "https://paint-the-trail.pages.dev/replay"
+NAMES = {
+    "dd5a2ee56e": "Grassy two-track", "790e27532e": "Dirt road, blue sky", "833f53f9d2": "Narrow gravel path",
+    "5d20270fcc": "Straight dirt lane", "242efb7e7e": "Rocky meadow trail", "6e36465c49": "Wet gravel road",
+    "fb9d3bafac": "Rocks under trees", "1b210bceff": "Power-line road", "9ab6805b7c": "Open gravel flat",
+}
 
 
-def have_bundle(root: Path) -> bool:
-    return (root / "media" / "index.json").exists() and (root / "results" / "main" / "manifest.jsonl").exists()
+def fetch(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "cosmos-video-augmentation-setup"})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        return response.read()
 
 
-def get_bundle(root: Path, src: str | None) -> None:
-    if have_bundle(root):
-        print(f"bundle: already in {root}")
+def get_samples(root: Path) -> None:
+    media = root / "media"
+    if (media / "index.json").exists():
+        print(f"sample videos: already in {media}")
         return
-    root.mkdir(parents=True, exist_ok=True)
-    if src and Path(src).is_dir():                       # a local or shared copy of the bundle
-        for sub in ("media", "results"):
-            shutil.copytree(Path(src) / sub, root / sub, dirs_exist_ok=True)
-        print(f"bundle: copied from {src}")
-    else:
-        url = src or BUNDLE_URL
-        if "REPLACE-WITH" in url:
-            sys.exit("No bundle location configured: pass --from <folder or URL> or set COSMOS_BUNDLE_URL.")
-        with tempfile.TemporaryDirectory() as td:
-            tar = Path(td) / "bundle.tar"
-            print(f"bundle: downloading {url}")
-            urllib.request.urlretrieve(url, tar)
-            with tarfile.open(tar) as t:
-                t.extractall(root, filter="data")
-    assert have_bundle(root), f"bundle incomplete in {root}"
-    n = sum(1 for _ in (root / "media").rglob("*.mp4"))
-    print(f"bundle: ready in {root} ({n} videos)")
+    scenes = json.loads(fetch(f"{SAMPLES_URL}/index.json"))["scenes"]
+    files = [f"{sid}/{name}" for sid, s in scenes.items()
+             for name in ("src.mp4", "thumb.jpg", *(f"{c}.mp4" for c in s["conds"]))]
+
+    def download(name: str) -> None:
+        out = media / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(fetch(f"{SAMPLES_URL}/v/{name}"))
+
+    print(f"sample videos: downloading {len(files)} files, about 350 MB")
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(download, files))
+    index = {sid: {"label": NAMES.get(sid, s["run_id"]), "run_id": s["run_id"], "conditions": list(s["conds"])}
+             for sid, s in scenes.items()}
+    (media / "index.json").write_text(json.dumps({"scenes": index}, indent=1))   # written last: marks the download complete
+    print(f"sample videos: ready in {media}")
 
 
 def get_weights(root: Path) -> None:
@@ -78,16 +83,12 @@ def get_raw(config: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--from", dest="src", default=None, help="bundle folder or URL (default: COSMOS_BUNDLE_URL)")
     ap.add_argument("--with-weights", action="store_true")
     ap.add_argument("--with-raw", action="store_true")
     ap.add_argument("--raw-config", default="configs/quickstart.yaml")
     a = ap.parse_args()
     root = Path(DEFAULT_ROOT)
-    if have_bundle(root) or a.src or "REPLACE-WITH" not in BUNDLE_URL or not (a.with_weights or a.with_raw):
-        get_bundle(root, a.src)
-    else:
-        print("bundle: skipped, no location configured (the notebooks need it; the pipeline and the application on GPUs do not)")
+    get_samples(root)
     if a.with_weights:
         get_weights(root)
     if a.with_raw:

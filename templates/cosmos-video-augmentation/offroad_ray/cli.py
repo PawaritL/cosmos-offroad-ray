@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from offroad_ray.config import DEFAULT_ROOT
-RESULTS = Path(DEFAULT_ROOT) / "results"   # next to the stored results from the data bundle
+RESULTS = Path(DEFAULT_ROOT) / "results"
 
 
 def _log(msg: str) -> None:

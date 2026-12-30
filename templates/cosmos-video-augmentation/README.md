@@ -2,7 +2,7 @@
 
 ⏱️ Time to complete: 30 min without GPUs, 2 h with
 
-**No GPU needed to start.** Every result in this README, and all 3 notebooks, run on CPU from stored results. GPUs are only needed to generate new clips: set `USE_GPUS = True` when you are ready.
+**No GPU needed to start.** All 3 notebooks run on CPU with sample videos and stored results. GPUs are only needed to generate new clips: set `USE_GPUS = True` when you are ready.
 
 Off-road perception models need examples of night rain, snow and smoke, yet these conditions are scarce in recorded driving data. This template takes real ATV footage from TartanDrive 2.0 [1] and uses NVIDIA Cosmos Transfer 2.5 [2] to generate new weather, lighting and seasons for each clip, while the terrain, vehicle motion and camera path stay true to the recording.
 
@@ -18,20 +18,18 @@ Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://pain
 
 ## Start here
 
-1. **Download the data bundle** (about 350 MB, 1 to 2 minutes): the 9 showcase drives in 10 conditions, plus every result file from the original study.
+1. **Download the sample videos** (about 350 MB, 1 to 2 minutes): 9 real drives, each generated in 10 conditions.
 
    ```bash
    python scripts/setup_data.py
    ```
 
-   The bundle has no public download address yet. Pass your copy with `--from <folder or URL>`, or set `COSMOS_BUNDLE_URL`.
-
 2. **Open a notebook.** Each one stands alone:
 
    | Notebook | Ray library | What you do | Without GPUs (default) | With GPUs (`USE_GPUS = True`) |
    |---|---|---|---|---|
-   | [01_prepare_and_generate.ipynb](01_prepare_and_generate.ipynb) | Ray Data, Ray Serve | Clip preparation, a streaming pipeline that generates on Ray Serve, scaling from 1 to 8 GPUs | Stored 288-clip run and scaling benchmark | Prepares 1 clip and generates 2 conditions on up to 2 GPUs |
-   | [02_quality_and_review.ipynb](02_quality_and_review.ipynb) | Ray Data | Scores outputs for structure, temporal stability and color; failure cases | Runs live on CPU over the bundled clips | Same |
+   | [01_prepare_and_generate.ipynb](01_prepare_and_generate.ipynb) | Ray Data, Ray Serve | Clip preparation, a streaming pipeline that generates on Ray Serve, scaling from 1 to 8 GPUs | Sample videos and the stored scaling benchmark | Prepares 1 clip and generates 2 conditions on up to 2 GPUs |
+   | [02_quality_and_review.ipynb](02_quality_and_review.ipynb) | Ray Data | Scores outputs for structure, temporal stability and color; a failure case | Runs live on CPU over the sample videos | Same |
    | [03_serve.ipynb](03_serve.ipynb) | Ray Serve | Deploys the interactive application and calls its API | Replay mode: the full application on CPU, preset conditions | Live generation on `PAINT_REPLICAS` GPUs |
 
 3. **To generate live**, use the template image (`Dockerfile`), set `HF_TOKEN` after accepting the NVIDIA Open Model License for the Cosmos models on Hugging Face, then:
@@ -95,15 +93,16 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 ```
 ├── README.ipynb / README.md
 ├── 01_prepare_and_generate.ipynb   Ray Data preparation, generation on Ray Serve, scaling
-├── 02_quality_and_review.ipynb     Ray Data quality pass, color, automated review, failure cases
+├── 02_quality_and_review.ipynb     Ray Data quality pass, color, a failure case
 ├── 03_serve.ipynb                  Ray Serve application and API
 ├── notebook_helpers.py             Loading results, video frames and charts
 ├── serve_app.py                    Entry point for serve run and the Anyscale Service
 ├── offroad_ray/                    The batch pipeline (pipeline.py), Cosmos engine, quality and Serve code
 ├── configs/                        Experiment and prompt configuration
 ├── jobs/                           Anyscale Job and Service definitions
-├── scripts/                        Data setup, Cosmos environment build, maintainer tools
-├── tests/test_template.py          CPU checks of the data bundle, configs and replay mode
+├── results/                        Stored results the notebooks show
+├── scripts/                        Data setup, Cosmos environment build, notebook source
+├── tests/test_template.py          CPU checks of the sample videos, configs and replay mode
 └── Dockerfile, requirements.txt
 ```
 
@@ -111,7 +110,7 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 
 | Symptom | Cause and fix |
 |---|---|
-| `Data not found` in a Setup cell | Run `python scripts/setup_data.py` |
+| `Sample videos not found` in a Setup cell | Run `python scripts/setup_data.py` |
 | `Cosmos environment not READY` | Run `python scripts/setup_data.py --with-weights`, which builds it on shared storage |
 | Gated repository error while staging weights | Accept the NVIDIA Open Model License on each Cosmos model page and set `HF_TOKEN` |
 | `no prepared catalog` when starting the application on GPUs | Run `fetch` and `prepare` with `configs/main.yaml` (13.4 GB of footage) |

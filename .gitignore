@@ -7,7 +7,7 @@ __pycache__/
 *.egg-info/
 
 # Large media: never in git. Full outputs live on shared storage;
-# web media is published separately (Cloudflare Pages / template bundle).
+# web media is published separately (Cloudflare Pages).
 *.mp4
 *.mov
 *.mkv
@@ -18,7 +18,7 @@ __pycache__/
 *.tar
 *.tar.gz
 *.parquet
-results/showcase/
+/results/
 docs/blog/replay/
 docs/blog/assets/
 

@@ -12,18 +12,18 @@ from offroad_ray.config import DEFAULT_ROOT
 
 ROOT = Path(DEFAULT_ROOT)
 MEDIA = ROOT / "media"
-RESULTS = ROOT / "results"
+RESULTS = Path(__file__).resolve().parent / "results"   # stored results of the original study
 LABELS = {"golden_hour_glare": "golden hour", "night_rain": "night rain", "blue_hour_dusk": "blue hour",
           "blizzard_whiteout": "blizzard", "dust_brownout": "dust brownout", "wildfire_smoke": "wildfire smoke",
           "drought_summer": "drought summer", "autumn": "autumn", "night": "night", "rain": "rain", "src": "real camera"}
 
 
 def check_setup(use_gpus: bool) -> None:
-    """Fail early with a clear message if the data bundle (or, with GPUs, the weights) is missing."""
+    """Fail early with a clear message if the sample videos (or, with GPUs, the weights) are missing."""
     if not (MEDIA / "index.json").exists():
-        raise SystemExit(f"Data not found in {ROOT}. Run: python scripts/setup_data.py")
+        raise SystemExit(f"Sample videos not found in {ROOT}. Run: python scripts/setup_data.py")
     n = sum(1 for _ in MEDIA.rglob("*.mp4"))
-    print(f"COSMOS_SHARED = {ROOT}  ({n} videos in the bundle)")
+    print(f"COSMOS_SHARED = {ROOT}  ({n} sample videos)")
     if use_gpus and not (ROOT / "hf_home").exists():
         raise SystemExit("USE_GPUS = True needs the model weights: python scripts/setup_data.py --with-weights")
     print("Mode:", "live generation on GPUs" if use_gpus else "stored results on CPU (set USE_GPUS = True to generate)")
@@ -31,10 +31,6 @@ def check_setup(use_gpus: bool) -> None:
 
 def scenes() -> dict:
     return json.loads((MEDIA / "index.json").read_text())["scenes"]
-
-
-def read_jsonl(path: str | Path) -> pd.DataFrame:
-    return pd.DataFrame([json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()])
 
 
 def read_json(path: str | Path) -> dict:
@@ -93,21 +89,9 @@ def video(path: str | Path, width: int = 640):
     return Video(str(path), embed=True, width=width, html_attributes="autoplay muted loop playsinline")
 
 
-def stage_table(manifest: pd.DataFrame) -> pd.DataFrame:
-    st = pd.DataFrame(list(manifest["stage_times"]))
-    order = [("generate_chunk", "Denoising, 4 steps"), ("video_guardrail", "Video guardrail"),
-             ("postprocessing", "Decode and postprocessing"), ("preprocessing", "Preprocessing"),
-             ("text_guardrail", "Text guardrail")]
-    med_total = float(manifest["child_seconds"].median())
-    rows = [{"stage": name, "median_s": round(float(st[k].median()), 2),
-             "share": f"{100 * st[k].median() / med_total:.1f}%"} for k, name in order if k in st]
-    rows.append({"stage": "Total per request", "median_s": round(med_total, 2), "share": "100%"})
-    return pd.DataFrame(rows)
-
-
 def scaling_frame() -> pd.DataFrame:
     """The same 24 requests on 1, 2, 4 and 8 GPUs (guardrails on)."""
-    s = read_json(RESULTS / "benchmark" / "scaling.json")
+    s = read_json(RESULTS / "scaling.json")
     df = pd.DataFrame(s["scaling"])
     med = {p["num_actors"]: p["per_request_child_s_median"] for p in s["points"]}
     df["median_request_s"] = df["num_actors"].map(med)

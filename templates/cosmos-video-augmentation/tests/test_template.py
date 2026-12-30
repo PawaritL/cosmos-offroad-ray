@@ -1,4 +1,4 @@
-"""CPU checks: the data bundle is complete, the configs load and replay mode works without GPUs.
+"""CPU checks: the sample videos are complete, the configs load and replay mode works without GPUs.
 
   python tests/test_template.py          (or: pytest tests/test_template.py)
 """
@@ -13,10 +13,9 @@ sys.path.insert(0, str(HERE))
 from offroad_ray.config import DEFAULT_ROOT, load_config  # noqa: E402
 
 ROOT = Path(DEFAULT_ROOT)
-RES = ROOT / "results"
 
 
-def test_bundle_present():
+def test_sample_videos():
     idx = json.loads((ROOT / "media" / "index.json").read_text())
     assert len(idx["scenes"]) == 9
     for sid, s in idx["scenes"].items():
@@ -27,7 +26,7 @@ def test_bundle_present():
 
 
 def test_scaling():
-    s = json.loads((RES / "benchmark" / "scaling.json").read_text())
+    s = json.loads((HERE / "results" / "scaling.json").read_text())
     by_n = {r["num_actors"]: r for r in s["scaling"]}
     assert by_n[8]["speedup_gen"] == 6.976 and by_n[8]["efficiency_gen"] == 0.872
     assert by_n[8]["speedup_e2e"] == 5.19
@@ -43,13 +42,13 @@ def test_configs():
         ["golden_hour_glare", "night_rain"]
 
 
-def test_replay_presets_match_bundle():
-    from offroad_ray.serve.app import bundle_scenes, load_presets
+def test_replay_presets_match_samples():
+    from offroad_ray.serve.app import sample_scenes, load_presets
     presets = {p["name"] for p in load_presets(HERE / "configs")}
     idx = json.loads((ROOT / "media" / "index.json").read_text())
     stored = {c for s in idx["scenes"].values() for c in s["conditions"]}
     assert stored <= presets
-    assert len(bundle_scenes(ROOT)) == 9
+    assert len(sample_scenes(ROOT)) == 9
 
 
 if __name__ == "__main__":
