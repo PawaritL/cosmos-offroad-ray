@@ -8,6 +8,7 @@ replicas, so the job keeps going when GPUs are taken away and grows when they re
 """
 import asyncio
 import os
+from contextlib import suppress
 from pathlib import Path
 
 import pandas as pd
@@ -115,7 +116,8 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
             .map(score, num_cpus=2)
             .write_parquet(str(out / "results")))
     finally:
-        serve.delete(APP)  # release the GPUs
+        with suppress(TimeoutError):  # a replica that is still loading takes longer to stop
+            serve.delete(APP)  # release the GPUs
 
     done = len(pd.read_parquet(out / "results", columns=["clip_id"]))
     print(f"{done} of {len(clips)} clips finished -> {out / 'results'}")
