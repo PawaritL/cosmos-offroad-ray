@@ -58,7 +58,7 @@ for a new video. The edges keep the geometry; the text prompt sets light, weathe
 
 <p align="center"><img src="docs/media/architecture.svg" width="100%" alt="Architecture: one Ray Data pipeline prepares clips, calls 1 to 8 autoscaling Ray Serve GPU replicas for generation, and scores the validated outputs; the interactive PaintAPI and multiplexed Painter replicas reuse the same CosmosEngine class"></p>
 
-- **Ray Data** streams each clip through preparation, generation and scoring, and checkpoints finished clips, so a rerun resumes.
+- **Ray Data** has one row per video to generate. Each row goes to Ray Serve as soon as its clip is prepared, without waiting for other videos. Finished videos are checkpointed, so a rerun resumes.
 - **Ray Serve** owns the GPUs. Each replica loads Cosmos once, in its own Python environment, and the number of replicas follows the GPUs available.
 - **The interactive app** reuses the same engine behind FastAPI and sends repeat requests for a drive to the replica that already has it cached.
 

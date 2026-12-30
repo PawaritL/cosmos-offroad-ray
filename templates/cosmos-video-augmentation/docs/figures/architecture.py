@@ -32,8 +32,8 @@ def band(y, h, label, color):
 # batch band
 band(33, 31, "Batch pipeline", C["data_e"])
 box(4, 41, 20, 15, "TartanDrive 2.0", "real ATV camera\nframes, 10 Hz\n(public, CC BY 4.0)", C["store"], C["store_e"])
-box(30, 41, 23, 15, "Ray Data: prepare", "decode, resample to 16 fps,\nencode, verify,\nCanny edge control\n(CPU, 1 clip per block)", C["data"], C["data_e"])
-box(59, 41, 25, 15, "Ray Data: generate", "streams clips, calls Serve\nonce per variant (no GPU)\ncheckpoints finished clips", C["data"], C["data_e"])
+box(30, 41, 23, 15, "Ray Data: prepare", "decode, resample to 16 fps,\nencode, verify,\nCanny edge control\n(CPU, each clip once)", C["data"], C["data_e"])
+box(59, 41, 25, 15, "Ray Data: generate", "one row per video, sent\nstraight to Serve (no GPU)\ncheckpoints finished videos", C["data"], C["data_e"])
 for i in range(4):
     box(88 + i * 1.2, 41.5 - i * 1.2, 21, 13.5, "" if i < 3 else "Ray Serve x 1 to 8", "" if i < 3 else
         "1 GPU each, autoscaled\nCosmos Transfer 2.5\nmodel loaded once", "white" if i < 3 else C["serve"], C["serve_e"])

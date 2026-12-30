@@ -32,7 +32,7 @@ Interactive demo of the results: [paint-the-trail.pages.dev/replay](https://pain
    | [02_quality_and_review.ipynb](02_quality_and_review.ipynb) | Ray Data | Scores outputs for structure, temporal stability and color; a failure case | Runs live on CPU over the sample videos | Same |
    | [03_serve.ipynb](03_serve.ipynb) | Ray Serve | Deploys the interactive application and calls its API | Replay mode: the full application on CPU, preset conditions | Live generation on `PAINT_REPLICAS` GPUs |
 
-3. **To generate live**, use the template image (`Dockerfile`), set `HF_TOKEN` after accepting the NVIDIA Open Model License for the Cosmos models on Hugging Face, then:
+3. **To generate live**, create a workspace from `Dockerfile` and `compute_config.yaml` (commands are at the top of that file), set `HF_TOKEN` after accepting the NVIDIA Open Model License for the Cosmos models on Hugging Face, then:
 
    ```bash
    python scripts/setup_data.py --with-weights --with-raw   # Cosmos environment and weights (about 50 GB), 1.5 GB of footage
@@ -63,7 +63,7 @@ All results use guardrails on, 8 A100 80 GB GPUs on separate nodes.
 
 | Ray library | Role in this template |
 |---|---|
-| Ray Data | Streams clips through prepare, generate and score. Checkpoints finished clips, so a rerun resumes |
+| Ray Data | One row per video: prepare, generate, score. Each row goes to Ray Serve as soon as its clip is prepared, without waiting for other videos. Checkpoints finished videos, so a rerun resumes |
 | Ray Serve (batch) | 1 replica per GPU, each with Cosmos loaded once in its own Python environment. Scales between 1 and 8 replicas, so the job continues when GPUs are taken away |
 | Ray Serve (application) | A FastAPI front end and GPU `Painter` replicas on the same engine. Repeat requests for a drive reach a replica that has already encoded it |
 
@@ -103,7 +103,7 @@ Prompts live in `configs/conditions.yaml` (fog, rain, night, snow) and `configs/
 ├── results/                        Stored results the notebooks show
 ├── scripts/                        Data setup, Cosmos environment build, notebook source
 ├── tests/test_template.py          CPU checks of the sample videos, configs and replay mode
-└── Dockerfile, requirements.txt
+└── Dockerfile, requirements.txt, compute_config.yaml
 ```
 
 ## Troubleshooting

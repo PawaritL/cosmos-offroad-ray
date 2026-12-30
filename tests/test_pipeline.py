@@ -31,8 +31,8 @@ from offroad_ray.config import ExperimentConfig  # noqa: E402
 class FakeServe:
     """Stands in for ``ray.serve`` and for the deployment handle."""
 
-    def __init__(self, log: Path, lose: int):
-        self.log, self.lose = log, lose
+    def __init__(self, log: Path, lose: int, slow: float):
+        self.log, self.lose, self.slow = log, lose, slow
         self.generate = self
 
     def run(self, *args, **kwargs): self.note("deploy")
@@ -44,8 +44,10 @@ class FakeServe:
             f.write(f"{time.time()} {what}\n")
 
     async def remote(self, req):
-        self.note(f"generate {req['clip_id']}")
-        await asyncio.sleep(0.1)
+        clip, condition = req["sample"]["video_path"], req["sample"]["prompt"]
+        self.note(f"generate {clip} {condition}")
+        await asyncio.sleep(self.slow if condition == "snowy" else 0.1)
+        self.note(f"generated {clip} {condition}")
         if self.lose:
             self.lose -= 1
             raise ActorDiedError()
@@ -68,26 +70,30 @@ def run(tmp_path, monkeypatch):
     log = tmp_path / "log"
     cfg = ExperimentConfig.model_validate({
         "name": "t", "paths": {"root": str(tmp_path)}, "dataset": {"runs": ["a", "b"]},
-        "generation": {"conditions": [{"name": "fog", "prompt": "f"}, {"name": "snow", "prompt": "s"}], "seeds": [1, 2]}})
+        "generation": {"conditions": [{"name": "fog", "prompt": "foggy"}, {"name": "snow", "prompt": "snowy"}], "seeds": [1, 2]}})
 
-    def go(lose=0, bad_clip=None, slow_clip=None):
+    def go(lose=0, bad_clip=None, slow_clip=None, slow_snow=0.1):
         log.write_text("")
-        fake = FakeServe(log, lose)
+        fake = FakeServe(log, lose, slow_snow)
 
         def prepare_clip(row):
             time.sleep(5 if row["clip_id"] == slow_clip else 0)
             fake.note(f"prepared {row['clip_id']}")
             bad = row["clip_id"] == bad_clip
-            return {**row, "status": "error" if bad else "ok", "error": "bad frame" if bad else "",
-                    "clip_sha256": row["clip_id"], "prep_hash": "p", "clip_path": "/c", "control_path": "/e",
+            return {"clip_id": row["clip_id"], "status": "error" if bad else "ok", "error": "bad frame" if bad else "",
+                    "clip_sha256": row["clip_id"], "prep_hash": "p", "clip_path": row["clip_id"], "control_path": "/e",
                     "model_input_frames": 93, "model_input_width": 4, "model_input_height": 4, "model_input_fps": 16.0}
+
+        def score_output(rec):
+            fake.note(f"scored {rec['request_id']}")
+            return {"edge_f1": 0.5}
 
         def plan_clips(r):
             return [{"run_id": r["run_id"], "clip_index": i, "clip_id": f"{r['run_id']}{i}"} for i in range(5)]
 
         for name, value in {"serve": fake, "prepare_clip": prepare_clip, "plan_clips": plan_clips,
                             "engine_settings": lambda *a, **k: {},
-                            "compute_output_metrics": lambda rec: {"edge_f1": 0.5}}.items():
+                            "compute_output_metrics": score_output}.items():
             monkeypatch.setattr(pipeline, name, value)
         pipeline.run_pipeline(cfg, str(tmp_path / "out"), max_gpus=4)
         return [line.split(" ", 1) for line in log.read_text().splitlines()]
@@ -96,25 +102,35 @@ def run(tmp_path, monkeypatch):
     return go
 
 
-def generated(log): return [what.split()[1] for _, what in log if what.startswith("generate")]
+def generated(log): return [what.split()[1] for _, what in log if what.startswith("generate ")]
 
 
-def test_streams_every_clip_and_survives_lost_gpus(run):
+def test_streams_every_video_and_survives_lost_gpus(run):
     log = run(lose=3, slow_clip="b4")
     df = run.results()
-    assert sorted(df.clip_id) == sorted(f"{r}{i}" for r in "ab" for i in range(5))
-    assert all(len(o) == 4 and all(v["edge_f1"] == 0.5 for v in o) for o in df.outputs)
-    assert len(generated(log)) == 40 + 3                      # 10 clips x 4 variants, 3 resent
+    assert len(df) == df.video_id.nunique() == 40             # 10 clips x 2 conditions x 2 seeds
+    assert (df.edge_f1 == 0.5).all()
+    assert len(generated(log)) == 40 + 3                      # 3 resent
     events = [what for _, what in log]
-    assert events.index("generate a0") < events.index("prepared b4")  # did not wait for the slowest clip
+    assert sum(e.startswith("prepared") for e in events) == 10  # each clip is prepared once
+    assert events.index("generate a0 foggy") < events.index("prepared b4")  # did not wait for the slowest clip
     assert events[0] == "deploy" and events[-1] == "delete"
+
+
+def test_every_video_is_sent_at_once_and_none_waits_for_another(run):
+    log = run(slow_snow=8)                                    # half of every clip's videos are slow
+    sent = [i for i, (_, what) in enumerate(log) if what.startswith("generate ")]
+    done = [i for i, (_, what) in enumerate(log) if what.startswith("generated") and "snowy" in what]
+    assert len(sent) == 40 and max(sent) < min(done)          # all 40 were on Serve before any slow one finished
+    scored = [i for i, (_, what) in enumerate(log) if what.startswith("scored") and "fog" in what]
+    assert len(scored) == 20 and max(scored) < min(done)      # fast videos were scored without their slow siblings
 
 
 def test_rerun_only_does_what_is_missing(run):
     run(bad_clip="a1")                                        # skipped, so not checkpointed
-    assert len(run.results()) == 9
+    assert len(run.results()) == 36
     assert generated(run()) == ["a1"] * 4                     # only the failed clip runs again
-    assert len(run.results()) == 10
+    assert len(run.results()) == 40
     assert generated(run()) == []
 
 

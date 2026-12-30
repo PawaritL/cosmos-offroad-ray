@@ -1,4 +1,4 @@
-"""What to generate: one request per clip x condition x seed x control weight."""
+"""What to ask Cosmos for, and how to start it."""
 from __future__ import annotations
 
 import os
@@ -10,33 +10,29 @@ from offroad_ray.storage import read_json
 CODE_VERSION = "gen-v1"
 
 
-def build_requests(cfg, clip: dict, ns_dir: str) -> list[dict]:
-    """All variants of one prepared clip."""
+def build_request(cfg, video: dict, ns_dir: str) -> dict:
+    """The request for one video: a prepared clip in one condition, seed and control weight."""
     g = cfg.generation
-    reqs = []
-    for cond in g.conditions:
-        for seed in g.seeds:
-            for cw in g.control_weights:
-                rid = request_id(
-                    clip_checksum=clip["clip_sha256"], prep_hash=clip["prep_hash"], model=g.model,
-                    cosmos_commit=g.cosmos_commit, checkpoint_revision=g.checkpoint_revision,
-                    prompt=cond.prompt, seed=seed, control_weight=cw, num_steps=g.num_steps,
-                    resolution=g.resolution, guardrails=g.guardrails, code_version=CODE_VERSION)
-                reqs.append({
-                    "request_id": rid, "ns_dir": ns_dir, "clip_id": clip["clip_id"],
-                    "condition": cond.name, "seed": seed, "control_weight": cw,
-                    "sample": {
-                        "prompt": cond.prompt, "video_path": clip["clip_path"], "seed": seed,
-                        "num_steps": g.num_steps, "resolution": g.resolution,
-                        "max_frames": cfg.clips.num_frames, "num_video_frames_per_chunk": cfg.clips.num_frames,
-                        "keep_input_resolution": g.keep_input_resolution,
-                        "edge": {"control_path": clip["control_path"], "control_weight": cw,
-                                 "preset_edge_threshold": cfg.control.preset_edge_threshold},
-                    },
-                    "expect": {"frames": int(clip["model_input_frames"]), "width": int(clip["model_input_width"]),
-                               "height": int(clip["model_input_height"]), "fps": float(clip["model_input_fps"])},
-                })
-    return reqs
+    prompt = next(c.prompt for c in g.conditions if c.name == video["condition"])
+    seed, weight = int(video["seed"]), float(video["control_weight"])
+    return {
+        "request_id": request_id(
+            clip_checksum=video["clip_sha256"], prep_hash=video["prep_hash"], model=g.model,
+            cosmos_commit=g.cosmos_commit, checkpoint_revision=g.checkpoint_revision,
+            prompt=prompt, seed=seed, control_weight=weight, num_steps=g.num_steps,
+            resolution=g.resolution, guardrails=g.guardrails, code_version=CODE_VERSION),
+        "ns_dir": ns_dir,
+        "sample": {
+            "prompt": prompt, "video_path": video["clip_path"], "seed": seed,
+            "num_steps": g.num_steps, "resolution": g.resolution,
+            "max_frames": cfg.clips.num_frames, "num_video_frames_per_chunk": cfg.clips.num_frames,
+            "keep_input_resolution": g.keep_input_resolution,
+            "edge": {"control_path": video["control_path"], "control_weight": weight,
+                     "preset_edge_threshold": cfg.control.preset_edge_threshold},
+        },
+        "expect": {"frames": int(video["model_input_frames"]), "width": int(video["model_input_width"]),
+                   "height": int(video["model_input_height"]), "fps": float(video["model_input_fps"])},
+    }
 
 
 def engine_settings(cfg, ns_dir: str, *, hf_offline: bool) -> dict:

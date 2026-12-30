@@ -1,14 +1,16 @@
 """Augment driving clips with one streaming Ray Data pipeline that calls Ray Serve.
 
-    read clips -> prepare (CPU) -> generate (GPU, on Ray Serve) -> score (CPU) -> write
+    read -> prepare (CPU) -> generate (GPU, on Ray Serve) -> score (CPU) -> write
 
-Ray Data streams clips through the stages and checkpoints finished ones, so rerunning the
-same command resumes. Ray Serve owns the GPUs: it scales between 1 and ``max_gpus``
+One row is one video to generate. Each row is sent to Ray Serve as soon as its clip is
+prepared, and never waits for another video. Ray Data checkpoints finished videos, so
+rerunning the same command resumes. Ray Serve owns the GPUs: it scales between 1 and ``max_gpus``
 replicas, so the job keeps going when GPUs are taken away and grows when they return.
 """
 import asyncio
 import os
 from contextlib import suppress
+from itertools import product
 from pathlib import Path
 
 import pandas as pd
@@ -19,11 +21,12 @@ from ray.exceptions import RayActorError
 
 from offroad_ray.dataset.clips import spread_across_runs
 from offroad_ray.inference.engine import ChildFailure, CosmosEngine
-from offroad_ray.inference.requests import build_requests, engine_settings
+from offroad_ray.inference.requests import build_request, engine_settings
 from offroad_ray.preprocessing import plan_clips, prepare_clip, run_rows
 from offroad_ray.quality.metrics import compute_output_metrics
 
 APP = "cosmos"
+MAX_WAITING = 1000  # videos queued on Ray Serve at once; each one holds a thread in GenerateOnServe
 
 
 # ---------------------------------------------------------------- Ray Serve
@@ -42,60 +45,63 @@ class CosmosGenerator:
 
 
 # ----------------------------------------------------------------- Ray Data
-def prepare(row: dict) -> dict:
-    clip = prepare_clip(row)
-    if clip["status"] != "ok":
-        raise RuntimeError(f"{clip['clip_id']}: {clip['error']}")
-    return clip
+def prepare(videos: pd.DataFrame) -> pd.DataFrame:
+    """Prepare each source clip once, however many videos are generated from it."""
+    clips = []
+    for _, rows in videos.groupby("clip_id"):
+        clip = prepare_clip(rows.to_dict("records")[0])
+        if clip["status"] != "ok":
+            raise RuntimeError(f"{clip['clip_id']}: {clip['error']}")
+        clips.append(clip)
+    return videos[["video_id", "clip_id", "condition", "seed", "control_weight"]].merge(pd.DataFrame(clips), on="clip_id")
 
 
 class GenerateOnServe:
-    """Generates every variant (condition x seed) of a clip. Uses no GPU: it only waits on Serve."""
+    """Sends one video to Ray Serve and waits for it. Uses no GPU."""
 
     def __init__(self, cfg, out_dir: str):
         self.cfg, self.out_dir = cfg, out_dir
         self.cosmos = serve.get_app_handle(APP)
 
-    async def __call__(self, clip: dict) -> dict:
-        requests = build_requests(self.cfg, clip, self.out_dir)
-        clip["outputs"] = await asyncio.gather(*[self.generate(r) for r in requests])
-        return clip
-
-    async def generate(self, request: dict) -> dict:
+    async def __call__(self, video: dict) -> dict:
+        request = build_request(self.cfg, video, self.out_dir)
         for _ in range(5):
             try:
                 result = await self.cosmos.generate.remote(request)
             except RayActorError:
                 continue  # the replica was lost, e.g. its node was preempted: try another one
-            return {"condition": request["condition"], "seed": request["seed"], "status": result["status"],
-                    "output_path": result.get("output_path") or ""}
-        raise RuntimeError(f"{request['clip_id']}: lost 5 replicas in a row")
+            return {**video, "generation_status": result["status"], "output_path": result.get("output_path") or ""}
+        raise RuntimeError(f"{video['video_id']}: lost 5 replicas in a row")
 
 
-def score(clip: dict) -> dict:
-    """Edge F1: how well each output keeps the structure of its source clip."""
-    for i, out in enumerate(clip["outputs"]):
-        metrics = compute_output_metrics({**out, "request_id": str(i), "clip_path": clip["clip_path"]})
-        out["edge_f1"] = float(metrics.get("edge_f1", "nan"))
-    return clip
+def score(video: dict) -> dict:
+    """Edge F1: how well the output keeps the structure of its source clip."""
+    metrics = compute_output_metrics({"request_id": video["video_id"], "status": video["generation_status"],
+                                      "output_path": video["output_path"], "clip_path": video["clip_path"]})
+    return {"video_id": video["video_id"], "clip_id": video["clip_id"], "condition": video["condition"],
+            "seed": video["seed"], "status": video["generation_status"], "output_path": video["output_path"],
+            "edge_f1": float(metrics.get("edge_f1", "nan"))}
 
 
 def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    # One row per clip (metadata only).
+    # One row per video: clip x condition x seed x control weight (metadata only).
     clips = [c for run in run_rows(cfg) for c in plan_clips(run) if c["clip_index"] >= 0]
     clips = spread_across_runs(clips, cfg.max_clips or len(clips))
-    pd.DataFrame(clips).to_parquet(out / "clips.parquet")
+    g = cfg.generation
+    variants = list(product([c.name for c in g.conditions], g.seeds, g.control_weights))
+    videos = [{**clip, "video_id": f"{clip['clip_id']}__{condition}__s{seed}__w{weight}",
+               "condition": condition, "seed": seed, "control_weight": weight}
+              for clip in clips for condition, seed, weight in variants]
+    pd.DataFrame(videos).to_parquet(out / "videos.parquet")
 
     ctx = ray.data.DataContext.get_current()
     ctx.checkpoint_config = CheckpointConfig(
-        id_column="clip_id", checkpoint_path=str(out / "checkpoint"), delete_checkpoint_on_success=False)
-    ctx.max_errored_blocks = len(clips) // 10  # skip up to 10% bad clips; the next run retries them
+        id_column="video_id", checkpoint_path=str(out / "checkpoint"), delete_checkpoint_on_success=False)
+    ctx.max_errored_blocks = len(clips) // 10  # skip a few bad clips or videos; the next run retries them
 
-    variants = len(cfg.generation.conditions) * len(cfg.generation.seeds) * len(cfg.generation.control_weights)
-    clips_in_flight = max_gpus // variants + 2  # keeps every GPU busy while one clip finishes
     this_node = {"ray.io/node-id": ray.get_runtime_context().get_node_id()}
 
     try:
@@ -106,12 +112,13 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
             ).bind(engine_settings(cfg, out_dir, hf_offline=True)),
             name=APP, route_prefix=None)
 
-        (ray.data.read_parquet(str(out / "clips.parquet"))
-            .repartition(target_num_rows_per_block=1)  # stream clip by clip
-            .map(prepare, num_cpus=2, concurrency=16)
+        (ray.data.read_parquet(str(out / "videos.parquet"))
+            .repartition(target_num_rows_per_block=len(variants), strict=True)  # one block per clip, to prepare it once
+            .map_batches(prepare, batch_size=None, batch_format="pandas", num_cpus=2, concurrency=16)
+            .repartition(target_num_rows_per_block=1)  # one block per video, so no video waits for another
             .map(GenerateOnServe, fn_constructor_args=(cfg, out_dir),
-                 compute=ray.data.ActorPoolStrategy(size=1, max_tasks_in_flight_per_actor=clips_in_flight),
-                 max_concurrency=clips_in_flight,
+                 compute=ray.data.ActorPoolStrategy(size=1, max_tasks_in_flight_per_actor=MAX_WAITING),
+                 max_concurrency=MAX_WAITING,
                  num_cpus=0, label_selector=this_node)  # not on a GPU node that may be preempted
             .map(score, num_cpus=2)
             .write_parquet(str(out / "results")))
@@ -119,5 +126,5 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
         with suppress(TimeoutError):  # a replica that is still loading takes longer to stop
             serve.delete(APP)  # release the GPUs
 
-    done = len(pd.read_parquet(out / "results", columns=["clip_id"]))
-    print(f"{done} of {len(clips)} clips finished -> {out / 'results'}")
+    done = len(pd.read_parquet(out / "results", columns=["video_id"]))
+    print(f"{done} of {len(videos)} videos finished -> {out / 'results'}")

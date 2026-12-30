@@ -78,24 +78,25 @@ Image(str(nh.RESULTS / "contact_sheet.jpg"), width=900)''',
 One Ray Data pipeline runs the whole batch job:
 
 ```python
-(ray.data.read_parquet("clips.parquet")
-    .repartition(target_num_rows_per_block=1)   # stream clip by clip
-    .map(prepare, num_cpus=2, concurrency=16)
-    .map(GenerateOnServe, ...)                  # sends each variant to Ray Serve, uses no GPU
+(ray.data.read_parquet("videos.parquet")        # one row per video to generate
+    .repartition(target_num_rows_per_block=len(variants), strict=True)   # one block per clip, to prepare it once
+    .map_batches(prepare, num_cpus=2, ...)
+    .repartition(target_num_rows_per_block=1)   # one block per video, so no video waits for another
+    .map(GenerateOnServe, ...)                  # sends each video to Ray Serve, uses no GPU
     .map(score, num_cpus=2)
     .write_parquet("results"))
 ```
 
+* **No waiting in Ray Data.** Up to 1,000 videos wait on Ray Serve at once, and Serve hands the next one to whichever GPU is free.
 * **Fewer or more GPUs.** Serve scales between 1 replica and `max_gpus`. If a GPU is taken away, the pipeline sends the lost request to another replica.
-* **Resume.** Ray Data checkpoints finished clips, so running the pipeline again only does what is missing.
+* **Resume.** Ray Data checkpoints finished videos, so running the pipeline again only does what is missing.
 
 The full code is in [offroad_ray/pipeline.py](offroad_ray/pipeline.py). With `USE_GPUS = True`, the next cell prepares 1 clip, generates 2 conditions and scores them. It needs the raw footage (`python scripts/setup_data.py --with-raw`).''',
 '''if USE_GPUS:
     from offroad_ray.pipeline import run_pipeline
     out_dir = cfg.paths.runs_dir / cfg.name / "pipeline"
     run_pipeline(cfg, str(out_dir), max_gpus=cfg.serve.max_gpus)
-    for outputs in pd.read_parquet(out_dir / "results")["outputs"]:
-        display(pd.DataFrame(list(outputs)))''',
+    display(pd.read_parquet(out_dir / "results")[["condition", "seed", "status", "edge_f1", "output_path"]])''',
 '''md:### Results''',
 '''md:One generated frame per condition, from the same real clip and edge map:''',
 '''nh.show_conditions("5d20270fcc", ["golden_hour_glare", "night_rain", "autumn", "blue_hour_dusk", "blizzard_whiteout"])''',
