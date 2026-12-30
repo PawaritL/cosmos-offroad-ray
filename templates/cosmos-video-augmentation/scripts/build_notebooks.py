@@ -86,7 +86,7 @@ One Ray Data pipeline runs the whole batch job:
     .write_parquet("results"))
 ```
 
-* **No waiting in Ray Data.** Up to 1,000 videos wait on Ray Serve at once, and Serve hands the next one to whichever GPU is free.
+* **No waiting in Ray Data.** Up to 500 videos wait on Ray Serve at once, and Serve hands the next one to whichever GPU is free.
 * **Fewer or more GPUs.** Serve scales between 1 replica and `max_gpus`. If a GPU is taken away, the pipeline sends the lost request to another replica.
 * **Resume.** Ray Data checkpoints finished videos, so running the pipeline again only does what is missing.
 

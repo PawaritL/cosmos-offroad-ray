@@ -26,7 +26,9 @@ from offroad_ray.preprocessing import plan_clips, prepare_clip, run_rows
 from offroad_ray.quality.metrics import compute_output_metrics
 
 APP = "cosmos"
-MAX_WAITING = 1000  # videos queued on Ray Serve at once; each one holds a thread in GenerateOnServe
+# Videos waiting on Ray Serve at once. Keep it well above the number of GPUs, so that every GPU always
+# has a next video and Serve sees enough demand to scale up. Higher adds no speed, only idle threads.
+MAX_WAITING = 500
 
 
 # ---------------------------------------------------------------- Ray Serve
@@ -119,8 +121,10 @@ def run_pipeline(cfg, out_dir: str, max_gpus: int) -> None:
             .map_batches(prepare, batch_size=None, batch_format="pandas", num_cpus=2, concurrency=16)
             .repartition(target_num_rows_per_block=1)  # one block per video, so no video waits for another
             .map(GenerateOnServe, fn_constructor_args=(cfg, out_dir),
-                 compute=ray.data.ActorPoolStrategy(size=1, max_tasks_in_flight_per_actor=MAX_WAITING),
-                 max_concurrency=MAX_WAITING,
+                 # One lightweight Ray Data actor (no GPU) that simply dispatches requests to Ray Serve.
+                 # By default an actor handles one video at a time, which would keep only one GPU busy.
+                 # max_concurrent_calls_per_actor lets it have many videos waiting on Serve at once.
+                 compute=ray.data.ActorPoolStrategy(size=1, max_concurrent_calls_per_actor=MAX_WAITING),
                  num_cpus=0, label_selector=this_node)  # not on a GPU node that may be preempted
             .map(score, num_cpus=2)
             .write_parquet(str(out / "results")))
