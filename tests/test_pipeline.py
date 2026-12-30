@@ -31,8 +31,8 @@ from offroad_ray.config import ExperimentConfig  # noqa: E402
 class FakeServe:
     """Stands in for ``ray.serve`` and for the deployment handle."""
 
-    def __init__(self, log: Path, lose: int, slow: float):
-        self.log, self.lose, self.slow = log, lose, slow
+    def __init__(self, log: Path, lose: int, slow: float, fail: str | None):
+        self.log, self.lose, self.slow, self.fail = log, lose, slow, fail
         self.generate = self
 
     def run(self, *args, **kwargs): self.note("deploy")
@@ -51,6 +51,8 @@ class FakeServe:
         if self.lose:
             self.lose -= 1
             raise ActorDiedError()
+        if clip == self.fail and condition == "foggy" and req["sample"]["seed"] == 1:
+            return {"status": "generation_failure", "error": "out of memory"}
         return {"status": "generated_unreviewed", "output_path": "/out.mp4"}
 
 
@@ -72,9 +74,9 @@ def run(tmp_path, monkeypatch):
         "name": "t", "paths": {"root": str(tmp_path)}, "dataset": {"runs": ["a", "b"]},
         "generation": {"conditions": [{"name": "fog", "prompt": "foggy"}, {"name": "snow", "prompt": "snowy"}], "seeds": [1, 2]}})
 
-    def go(lose=0, bad_clip=None, slow_clip=None, slow_snow=0.1):
+    def go(lose=0, bad_clip=None, slow_clip=None, slow_snow=0.1, fail=None):
         log.write_text("")
-        fake = FakeServe(log, lose, slow_snow)
+        fake = FakeServe(log, lose, slow_snow, fail)
 
         def prepare_clip(row):
             time.sleep(5 if row["clip_id"] == slow_clip else 0)
@@ -132,6 +134,13 @@ def test_rerun_only_does_what_is_missing(run):
     assert generated(run()) == ["a1"] * 4                     # only the failed clip runs again
     assert len(run.results()) == 40
     assert generated(run()) == []
+
+
+def test_failed_video_is_retried_by_the_next_run(run):
+    run(fail="a1")                                            # one of its four videos fails
+    assert len(run.results()) == 39
+    assert generated(run()) == ["a1"]                         # only that video runs again
+    assert len(run.results()) == 40
 
 
 def test_losing_every_replica_fails_and_releases_gpus(run):

@@ -1,6 +1,8 @@
 # Compute for a workspace that runs this template live: a CPU head node and up to 8 GPU workers.
 #   anyscale compute-config create -n cosmos-video-augmentation -f compute_config.yaml
 #   anyscale workspace_v2 create -n cosmos-video-augmentation --containerfile Dockerfile --compute-config cosmos-video-augmentation
+# Add --cloud <name> to both the create and later workspace_v2 commands if it is not your default cloud.
+# (For compute-config create, set `cloud: <name>` in this file.)
 # Workers start when Ray Serve asks for a GPU and stop when they are idle.
 head_node:
   required_resources: {CPU: 8, memory: 32Gi}

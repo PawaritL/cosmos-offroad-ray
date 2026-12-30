@@ -70,6 +70,8 @@ class GenerateOnServe:
                 result = await self.cosmos.generate.remote(request)
             except RayActorError:
                 continue  # the replica was lost, e.g. its node was preempted: try another one
+            if result["status"] == "generation_failure":
+                raise RuntimeError(f"{video['video_id']}: {result['error']}")  # not checkpointed, so a rerun retries it
             return {**video, "generation_status": result["status"], "output_path": result.get("output_path") or ""}
         raise RuntimeError(f"{video['video_id']}: lost 5 replicas in a row")
 
